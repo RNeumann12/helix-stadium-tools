@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "helix-stadium-mcp"
+version = "0.1.0"
+description = "MCP server exposing Helix Stadium device control and model knowledge to an LLM"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "mcp>=1.2",
+    "msgpack>=1.0",
+    "helix-stadium-tools",
+]
+
+[project.scripts]
+helix-stadium-mcp = "helix_mcp.__main__:main"
+
+# For `uv sync`/`uv run` workflows, resolve the sibling library from the parent
+# directory. `uv pip install -e ./mcp` instead relies on the already-installed
+# editable `helix-stadium-tools` in the active environment.
+[tool.uv.sources]
+helix-stadium-tools = { path = "..", editable = true }
+
+[tool.setuptools]
+packages = ["helix_mcp"]
+
+[tool.setuptools.package-data]
+helix_mcp = ["data/*.json"]
+
+[tool.ruff]
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+ignore = ["E501"]

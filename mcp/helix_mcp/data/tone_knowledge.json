@@ -1,0 +1,120 @@
+{
+  "chain_conventions": "Typical guitar signal order (earlier = lower block position): Noise Gate -> Wah -> Compressor -> Drive/Boost -> Amp -> Cab/IR -> EQ -> Modulation (chorus/phaser/flanger) -> Delay -> Reverb. Pitch/synth and octave effects usually go very early (before drive). For a clean+dirt or octave-double blend, run the second voice on a parallel Row B (see add_parallel_path) rather than in series. Param values below are musical STARTING points -- confirm exact param names/ranges per model with get_model.",
+  "recipes": [
+    {
+      "name": "Modern Metal Rhythm",
+      "tags": ["metal", "djent", "high-gain", "rhythm", "heavy", "chug"],
+      "chain": [
+        {"role": "gate", "model": "Noise Gate", "key_params": {"Threshold": "-58", "Decay": "5"}},
+        {"role": "boost", "model": "Minotaur", "key_params": {"Gain": "1.5", "Tone": "6", "Level": "8"}},
+        {"role": "amp", "model": "Cali Rectifire", "key_params": {"Drive": "7", "Bass": "5.5", "Mid": "4", "Treble": "6", "Presence": "6", "Master": "5"}},
+        {"role": "cab", "model": "4x12 Brit V30"}
+      ],
+      "chain_order_note": "Tightness comes from the gate plus a low-gain, high-level boost in FRONT of a high-gain amp (it clamps the low end before distortion). Keep mids only slightly scooped or the tone disappears in a mix. Bass on the amp lower than you think; let the cab provide thump."
+    },
+    {
+      "name": "Classic Rock Crunch",
+      "tags": ["rock", "classic-rock", "crunch", "marshall", "rhythm", "lead"],
+      "chain": [
+        {"role": "amp", "model": "Brit 2204", "key_params": {"Drive": "6", "Bass": "5", "Mid": "6.5", "Treble": "6", "Presence": "5", "Master": "6"}},
+        {"role": "cab", "model": "4x12 Greenback 25"}
+      ],
+      "chain_order_note": "Most of the tone is the amp pushed into power-amp distortion (Master up, Drive moderate). Add a light boost (Minotaur, Gain low) only if you want more sustain for leads. Greenback cabs give the woody midrange."
+    },
+    {
+      "name": "Blues / Lead Overdrive",
+      "tags": ["blues", "lead", "overdrive", "crunch", "warm", "expressive"],
+      "chain": [
+        {"role": "boost", "model": "Minotaur", "key_params": {"Gain": "4", "Tone": "5.5", "Level": "6"}},
+        {"role": "amp", "model": "Mail Order Twin", "key_params": {"Drive": "6.5", "Bass": "5", "Mid": "6", "Treble": "5.5", "Presence": "5", "Master": "5"}},
+        {"role": "cab", "model": "1x12 Blue Bell"}
+      ],
+      "chain_order_note": "An edge-of-breakup amp plus a transparent overdrive for singing sustain. Roll the boost Tone and amp Treble together to taste; raise Gain on the drive (not the amp) for smoother, more compressed leads."
+    },
+    {
+      "name": "Sparkle Clean",
+      "tags": ["clean", "funk", "pop", "chime", "sparkle", "rhythm"],
+      "chain": [
+        {"role": "comp", "model": "Deluxe Comp", "key_params": {"Threshold": "-24", "Ratio": "4", "Mix": "70"}},
+        {"role": "amp", "model": "Mail Order Twin", "key_params": {"Drive": "3", "Bass": "5", "Mid": "5", "Treble": "6.5", "Presence": "6", "Master": "4"}},
+        {"role": "cab", "model": "2x12 Blue Bell"},
+        {"role": "reverb", "model": "Dynamic Hall", "key_params": {"Mix": "20"}}
+      ],
+      "chain_order_note": "Low amp Drive for headroom, compressor in front for even funk picking, a touch of bright cab + hall. For shimmer add a subtle chorus before the reverb."
+    },
+    {
+      "name": "Ambient Wash",
+      "tags": ["ambient", "clean", "pad", "atmospheric", "post-rock", "delay", "reverb"],
+      "chain": [
+        {"role": "amp", "model": "Mail Order Twin", "key_params": {"Drive": "2.5", "Treble": "6", "Master": "4"}},
+        {"role": "cab", "model": "1x12 Blue Bell"},
+        {"role": "modulation", "model": "Chorus", "key_params": {"Mix": "30"}},
+        {"role": "delay", "model": "Cosmos Echo", "key_params": {"Mix": "35", "Feedback": "40"}},
+        {"role": "reverb", "model": "Dynamic Bloom", "key_params": {"Mix": "45", "Decay": "8"}}
+      ],
+      "chain_order_note": "Keep the front end clean; all the character is time-based at the END of the chain (modulation -> delay -> reverb). High reverb mix/decay + moderate delay feedback builds the wash without turning to mud."
+    },
+    {
+      "name": "Bass DI + Grit (parallel)",
+      "tags": ["bass", "rock", "grit", "di", "parallel", "blend"],
+      "chain": [
+        {"role": "comp", "model": "Deluxe Comp", "key_params": {"Threshold": "-30", "Ratio": "4", "Mix": "100"}},
+        {"role": "amp", "model": "Cali Bass", "key_params": {"Drive": "4", "Bass": "6", "Mid": "5", "Treble": "5.5", "Master": "5"}},
+        {"role": "cab", "model": "8x10 SVT AV"}
+      ],
+      "chain_order_note": "Keep a clean low end and blend grit in parallel: clean DI/amp on Row A, a distortion (e.g. Obsidian 7000, Blend ~50) on Row B, summed via add_parallel_path. The dirt adds presence that cuts through without losing the fundamental."
+    }
+  ],
+  "pairings": {
+    "Cali Rectifire": ["4x12 Brit V30", "4x12 1960A T75"],
+    "Brit 2204": ["4x12 Greenback 25", "4x12 Greenback 30"],
+    "Mail Order Twin": ["1x12 Blue Bell", "2x12 Blue Bell"],
+    "Cali 2C+": ["4x12 Brit V30", "4x12 1960A T75"],
+    "Cali Bass": ["8x10 SVT AV"],
+    "Ampeg B-15NF": ["8x10 SVT AV"]
+  },
+  "adjustments": {
+    "brighter": [
+      {"param": "Treble", "direction": "+", "suggested_delta": 1.5},
+      {"param": "Presence", "direction": "+", "suggested_delta": 1.0}
+    ],
+    "darker": [
+      {"param": "Treble", "direction": "-", "suggested_delta": 1.5},
+      {"param": "Presence", "direction": "-", "suggested_delta": 1.0}
+    ],
+    "warmer": [
+      {"param": "Treble", "direction": "-", "suggested_delta": 1.0},
+      {"param": "Bass", "direction": "+", "suggested_delta": 1.0},
+      {"param": "Mid", "direction": "+", "suggested_delta": 0.5}
+    ],
+    "tighter": [
+      {"param": "Bass", "direction": "-", "suggested_delta": 1.5},
+      {"note": "Add a low-gain boost (e.g. Minotaur, Gain ~2) IN FRONT of the amp to clamp the low end before distortion."}
+    ],
+    "more aggressive": [
+      {"param": "Drive", "direction": "+", "suggested_delta": 1.5},
+      {"param": "Presence", "direction": "+", "suggested_delta": 1.0},
+      {"note": "Or push the power amp: raise Master rather than Drive for feel and sustain."}
+    ],
+    "less gain": [
+      {"param": "Drive", "direction": "-", "suggested_delta": 1.5}
+    ],
+    "more mids": [
+      {"param": "Mid", "direction": "+", "suggested_delta": 1.5}
+    ],
+    "scooped": [
+      {"param": "Mid", "direction": "-", "suggested_delta": 2.0},
+      {"note": "Modern metal voicing -- be careful, too scooped disappears in a band mix."}
+    ],
+    "more sustain": [
+      {"note": "Add an overdrive in front (raise its Gain), or raise amp Master; a compressor after the amp also extends sustain."}
+    ],
+    "fuller / bigger": [
+      {"param": "Bass", "direction": "+", "suggested_delta": 1.0},
+      {"note": "Or blend a parallel clean/octave row with add_parallel_path."}
+    ],
+    "thinner": [
+      {"param": "Bass", "direction": "-", "suggested_delta": 1.5}
+    ]
+  }
+}
