@@ -26,12 +26,12 @@ You do not need a Helix Stadium, or even a Helix at all, to help here:
   related issues.
 
 If you are not sure where to start, look for issues labelled
-[`good first issue`](https://github.com/Vheissu/helix-stadium-tools/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
-or [`help wanted`](https://github.com/Vheissu/helix-stadium-tools/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22).
+[`good first issue`](https://github.com/RNeumann12/helix-stadium-tools/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
+or [`help wanted`](https://github.com/RNeumann12/helix-stadium-tools/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22).
 
 ## Before you start something large
 
-Open a [Discussion](https://github.com/Vheissu/helix-stadium-tools/discussions)
+Open a [Discussion](https://github.com/RNeumann12/helix-stadium-tools/discussions)
 or an issue first if you are planning anything bigger than a small fix. It
 saves you and me time. For protocol or architecture-level proposals, file an
 RFC issue using the template.

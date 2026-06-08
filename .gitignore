@@ -5,11 +5,21 @@ __pycache__/
 *.pyd
 .pytest_cache/
 .mypy_cache/
+.ruff_cache/
 .venv/
 .coverage
 .coverage.*
 coverage.txt
 coverage.xml
+
+# Build artefacts
+*.egg-info/
+build/
+dist/
+
+# Local scratch / live-device diagnostics
+diag_*.py
+/helix-stadium-tools/
 
 # macOS
 .DS_Store

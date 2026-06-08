@@ -1,7 +1,7 @@
 # Mobile build artefacts
 
 Sideload builds are published on the project
-[Releases page](https://github.com/Vheissu/helix-stadium-tools/releases).
+[Releases page](https://github.com/RNeumann12/helix-stadium-tools/releases).
 
 This directory is the local staging area when producing a new build. Binaries
 here are gitignored; only this README and the local `.gitignore` are tracked.

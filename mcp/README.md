@@ -16,6 +16,10 @@ It wraps two things from this repository:
 So you can say *"add a 2204 Mod amp on path 1 and set Drive to 6"* and the server
 resolves the model, converts the display value to the raw wire value, and sends it.
 
+> **Integrating an AI agent?** See [AGENTS.md](AGENTS.md) for a concise,
+> agent-focused guide: registration snippets, the call loop to follow, the
+> conventions that trip agents up, and a worked `apply_actions` example.
+
 ## Install (with uv)
 
 From the repository root (`helix-stadium-tools/`):

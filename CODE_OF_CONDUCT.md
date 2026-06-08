@@ -25,7 +25,7 @@ This is a small community project. The rules are short.
 
 If you see behaviour that breaks the rules above, or you experience it
 yourself, please contact the maintainer at
-`dwaynecharrington@gmail.com`. Reports will be handled privately and in
+`masta.neumann666@gmail.com`. Reports will be handled privately and in
 good faith.
 
 Maintainers may remove comments, close issues, lock threads, or block

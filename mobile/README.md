@@ -56,7 +56,7 @@ npx expo start --dev-client
 ## Sideload builds
 
 Prebuilt sideload artefacts are published on the project
-[Releases page](https://github.com/Vheissu/helix-stadium-tools/releases). Each
+[Releases page](https://github.com/RNeumann12/helix-stadium-tools/releases). Each
 build ships with a matching `.sha256` file; verify it before installing.
 
 Android build command used for the current APK:
