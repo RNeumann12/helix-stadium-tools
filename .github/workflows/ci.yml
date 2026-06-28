@@ -9,6 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       python: ${{ steps.filter.outputs.python }}
+      mcp: ${{ steps.filter.outputs.mcp }}
       mobile: ${{ steps.filter.outputs.mobile }}
     steps:
       - uses: actions/checkout@v4
@@ -24,6 +25,14 @@ jobs:
               - 'requirements-dev.txt'
               - '.coveragerc'
               - 'codecov.yml'
+              - '.github/workflows/ci.yml'
+            mcp:
+              # The MCP server depends on the helix library, so changes there
+              # must re-run its suite too.
+              - 'mcp/**'
+              - 'helix/**'
+              - 'pyproject.toml'
+              - 'requirements-dev.txt'
               - '.github/workflows/ci.yml'
             mobile:
               - 'mobile/**'
@@ -71,6 +80,25 @@ jobs:
           echo "```" >> "$GITHUB_STEP_SUMMARY"
           cat coverage.txt >> "$GITHUB_STEP_SUMMARY"
           echo "```" >> "$GITHUB_STEP_SUMMARY"
+
+  mcp:
+    needs: changes
+    if: needs.changes.outputs.mcp == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install -r requirements-dev.txt
+          python3 -m pip install -e ./mcp
+      - name: Lint (ruff)
+        run: python3 -m ruff check mcp
+      - name: Run tests
+        run: python3 -m unittest discover -s mcp/tests
 
   mobile:
     needs: changes

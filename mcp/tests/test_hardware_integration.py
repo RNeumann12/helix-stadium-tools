@@ -39,7 +39,7 @@ class TestHardwareIntegration(unittest.TestCase):
         try:
             patch = cls.tools.get_current_patch(max_params=64)
         except NotConnectedError as exc:
-            raise unittest.SkipTest(f"device not reachable at {_HOST}: {exc}")
+            raise unittest.SkipTest(f"device not reachable at {_HOST}: {exc}") from exc
         if not patch.get("ok"):
             raise unittest.SkipTest(f"could not read patch: {patch.get('error')}")
         cls.patch = patch
