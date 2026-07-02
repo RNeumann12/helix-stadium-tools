@@ -75,6 +75,10 @@ HelixSession(
 ```
 
 - `host`: device hostname/IP. `None` or `"auto"` triggers Bonjour discovery.
+- `retries`: the **total number of send attempts** for response-waiting
+  commands (the default `1` means a single attempt, no re-send). A re-send
+  after a lost ack re-applies the command, which matters for non-idempotent
+  operations like `add_contents_to_container`.
 - `raise_on_timeout`: when `True`, missing responses raise `HelixTimeoutError`
   instead of returning `None`.
 - `strict_status`: when `True`, a non-zero device status raises
@@ -134,6 +138,7 @@ Use the `*_CID` constants for the factory/user/setlist roots.
 `insert_block(...)`, `set_model(path, block, model_id, slot=0)`,
 `set_block_enable(path, block, enabled)`,
 `set_param_value(path, block, param_id, value, slot=0, flags=-1)`,
+`set_param_snapshot_control(path, block, param_id, value, snapshot_index, slot=0)`,
 `set_harness_param_value(...)`, `clear_blocks(flow, blocks)`,
 `clear_block_position(flow, position)`, `clear_positions(flow, positions)`,
 `clear_all_blocks(path=None)`, `copy_path(source_path, target_path)`,

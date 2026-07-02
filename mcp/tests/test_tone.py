@@ -13,11 +13,15 @@ class TestToneKnowledge(unittest.TestCase):
 
     def test_loads_recipes_and_conventions(self):
         self.assertTrue(self.t.recipes)
+        self.assertGreaterEqual(len(self.t.recipes), 16)
         self.assertIn("Noise Gate", self.t.chain_conventions)
 
     def test_find_recipes_by_tag_and_name(self):
         self.assertTrue(self.t.find_recipes("metal"))
         self.assertTrue(self.t.find_recipes("ambient"))
+        self.assertTrue(self.t.find_recipes("shoegaze"))
+        self.assertTrue(self.t.find_recipes("country"))
+        self.assertTrue(self.t.find_recipes("jazz"))
         self.assertEqual(self.t.find_recipes("no-such-genre-xyz"), [])
 
     def test_find_recipes_empty_returns_all(self):
@@ -33,6 +37,10 @@ class TestToneKnowledge(unittest.TestCase):
         self.assertEqual(exact["goal"], "brighter")
         fuzzy = self.t.adjustments_for("make it brighter please")
         self.assertEqual(fuzzy["goal"], "brighter")
+        self.assertEqual(self.t.adjustments_for("muddy")["goal"], "less muddy")
+        self.assertEqual(self.t.adjustments_for("slapback delay")["goal"], "more slapback")
+        self.assertEqual(self.t.adjustments_for("make it less fizzy please")["goal"], "less fizzy")
+        self.assertIsNone(self.t.adjustments_for("more"))
         self.assertIsNone(self.t.adjustments_for("zorp"))
 
     def test_recipe_models_and_params_resolve_against_catalog(self):

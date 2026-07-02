@@ -1,0 +1,336 @@
+schema_version: 0.1
+source_docs:
+  - docs/TECHNICAL_DETAILS.md
+  - docs/LIBRARY_API.md
+
+status_semantics:
+  status_code_field:
+    response: /status
+    index: 1
+    success_value: 0
+    note: >
+      The trailing status value is often non-zero on success and should not be
+      treated as an error by itself.
+  success_response:
+    response: /success
+    index: 1
+    success_value: 0
+  success_or_status_code_field:
+    responses: [/success, /status]
+    note: >
+      Some property writes may acknowledge with either /success or /status;
+      treat /success index 1 == 0 or /status index 1 == 0 as success.
+  poll_active_snapshot_or_push:
+    response: /status
+    note: >
+      Snapshot activation should be confirmed by polling ActiveSnapshotIndexGet
+      or observing the device push, because the status payload differs from the
+      usual mutation acknowledgement pattern.
+
+constants:
+  ports:
+    device_to_editor: 2001
+    editor_to_device: 2002
+  content_ids:
+    factory_presets: -1
+    user_presets: -2
+    setlist_directory: -5
+  flow_positions:
+    row_a_blocks: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    row_b_blocks: [15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
+    row_a_input: 0
+    row_a_output: 13
+    row_b_input: 14
+    row_b_output: 27
+    copyable:
+      [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 18, 19,
+       20, 21, 22, 23, 24, 25, 26, 27]
+    clearable:
+      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19, 20, 21,
+       22, 23, 24, 25, 26]
+  routing_model_ids:
+    split: [474, 475, 476, 477]
+    join: [478]
+  snapshot_colors:
+    0: Auto
+    1: White
+    2: Red
+    3: Dark Orange
+    4: Light Orange
+    5: Yellow
+    6: Green
+    7: Turquoise
+    8: Blue
+    9: Violet
+    10: Pink
+    11: Off
+
+commands:
+  - id: get_product_info
+    category: device
+    address: /ProductInfoGet
+    request_typetags: i
+    request_args: [cmd_id]
+    response: /getProductInfo
+    response_blob_index: 1
+    mutates: none
+    verified: observed
+
+  - id: get_edit_buffer_state
+    category: edit_buffer
+    address: /EditBufferStateGet
+    request_typetags: i
+    request_args: [cmd_id]
+    response: /getEditBufferState
+    response_blob_index: 2
+    mutates: none
+    verified: live
+
+  - id: set_model
+    category: edit_buffer
+    address: /ModelSet
+    request_typetags: iiiii
+    request_args: [cmd_id, flow, position, slot, model_id]
+    response: /status
+    success: status_code_field
+    mutates: live_edit_buffer
+    readback_recommended: true
+    verified: live
+
+  - id: set_param_value
+    category: edit_buffer
+    address: /ParamValueSet
+    request_typetags:
+      float: iiiiifi
+      int: iiiiiii
+      bool_true: iiiiiTi
+      bool_false: iiiiiFi
+    request_args: [cmd_id, flow, position, slot, param_id, value, flags]
+    response: /status
+    success: status_code_field
+    mutates: live_edit_buffer
+    readback_recommended: true
+    verified: live
+
+  - id: set_harness_param_value
+    category: edit_buffer
+    address: /HarnessParamValueSet
+    request_typetags:
+      float: iiiifi
+      int: iiiiii
+      bool_true: iiiiTi
+      bool_false: iiiiFi
+    request_args: [cmd_id, flow, position, param_id, value, flags]
+    response: /status
+    success: status_code_field
+    mutates: live_edit_buffer
+    readback_recommended: true
+    verified: live
+
+  - id: set_block_enable
+    category: edit_buffer
+    address: /BlockEnableSet
+    request_typetags: iiii
+    request_args: [cmd_id, flow, position, enabled]
+    response: /status
+    success: status_code_field
+    mutates: live_edit_buffer
+    readback_recommended: true
+    verified: live
+
+  - id: clear_block
+    category: edit_buffer
+    address: /clrBlock
+    request_typetags: iii
+    request_args: [cmd_id, flow, position]
+    response: /status
+    success: status_code_field
+    mutates: live_edit_buffer
+    note: Clears by visible flow position, not raw bmap block id.
+    verified: live
+
+  - id: set_split_destination
+    category: routing
+    address: /SplitDestinationSet
+    request_typetags: iiiii
+    request_args: [cmd_id, flow, position, linked_flow, linked_position]
+    response: /status
+    success: status_code_field
+    mutates: live_edit_buffer
+    verified: live
+
+  - id: set_join_origin
+    category: routing
+    address: /JoinOriginSet
+    request_typetags: iiiii
+    request_args: [cmd_id, flow, position, linked_flow, linked_position]
+    response: /status
+    success: status_code_field
+    mutates: live_edit_buffer
+    verified: live
+
+  - id: get_property
+    category: property
+    address: /PropertyValueGet
+    request_typetags: is
+    request_args: [cmd_id, key]
+    response: /getPropertyValue
+    response_blob_index: 2
+    mutates: none
+    verified: live
+
+  - id: set_property
+    category: property
+    address: /PropertyValueSet
+    request_typetags: iib
+    request_args: [cmd_id, property_id, property_blob]
+    response: [/success, /status]
+    success: success_or_status_code_field
+    mutates: property
+    verified: live
+
+  - id: get_content_ref
+    category: content
+    address: /GetContentRef
+    request_typetags: ii
+    request_args: [cmd_id, content_id]
+    response: /GetContentRef
+    response_blob_index: 1
+    mutates: none
+    verified: live
+
+  - id: get_container_contents
+    category: content
+    address: /GetContainerContents
+    request_typetags: ii
+    request_args: [cmd_id, container_id]
+    response: /GetContainerContents
+    response_blob_index: 1
+    mutates: none
+    verified: live
+
+  - id: get_content_data
+    category: content
+    address: /GetContentData
+    request_typetags: ii
+    request_args: [cmd_id, content_id]
+    response: /GetContentData
+    response_blob_index: 1
+    mutates: none
+    verified: live
+
+  - id: set_content_data
+    category: content
+    address: /SetContentData
+    request_typetags: iib
+    request_args: [cmd_id, content_id, msgpack_blob]
+    response: /status
+    success: status_code_field
+    mutates: stored_content
+    destructive: true
+    note: >
+      This is the verified save path when writing the live edit-buffer blob to
+      the preset storage id (rcid), not the setlist reference id.
+    verified: live
+
+  - id: load_preset_with_cid
+    category: preset
+    address: /LoadPresetWithCID
+    request_typetags: ii
+    request_args: [cmd_id, content_id]
+    response: /status
+    success: status_code_field
+    mutates: live_edit_buffer
+    destructive_if_dirty: true
+    verified: live
+
+  - id: load_preset_at_container_position
+    category: preset
+    address: /LoadPresetAtContainerPosition
+    request_typetags: iii
+    request_args: [cmd_id, container_id, position]
+    response: /status
+    success: status_code_field
+    mutates: live_edit_buffer
+    destructive_if_dirty: true
+    verified: live
+
+  - id: save_preset_with_cid
+    category: preset
+    address: /SavePresetWithCID
+    request_typetags: ii
+    request_args: [cmd_id, content_id]
+    response: none
+    mutates: none
+    public_wrapper: false
+    note: >
+      Observed as a no-op on Stadium firmware. Do not use as the public save
+      path; use Get/EditBufferState plus SetContentData to the storage id.
+    verified: live_noop
+
+  - id: activate_snapshot
+    category: snapshot
+    address: /activateSnapshot
+    request_typetags: iii
+    request_args: [cmd_id, snapshot_index, flags]
+    response: /status
+    success: poll_active_snapshot_or_push
+    mutates: live_edit_buffer
+    note: Status payload does not follow every usual success convention.
+    verified: live
+
+  - id: set_snapshot_name
+    category: snapshot
+    address: /SetSnapshotName
+    request_typetags: iis
+    request_args: [cmd_id, snapshot_index, name]
+    response: /status
+    success: status_code_field
+    mutates: live_edit_buffer
+    verified: live
+
+  - id: copy_snapshot
+    category: snapshot
+    address: /CopySnapshot
+    request_typetags: iii
+    request_args: [cmd_id, source_snapshot_index, target_snapshot_index]
+    response: /status
+    success: status_code_field
+    mutates: live_edit_buffer
+    verified: live
+
+  - id: set_snapshot_color
+    category: snapshot
+    address: /SnapshotColorSet
+    request_typetags: iii
+    request_args: [cmd_id, snapshot_index, color_index]
+    response: /status
+    success: status_code_field
+    mutates: live_edit_buffer
+    verified: live
+
+  - id: do_agenda
+    category: batch
+    address: /doAgenda
+    request_typetags: ib
+    request_args: [cmd_id, msgpack_commands]
+    response: /status
+    success: status_code_field
+    mutates: live_edit_buffer
+    public_wrapper: false
+    note: Command object vocabulary is only partially decoded.
+    verified: observed
+
+unresolved_commands:
+  - id: create_content
+    address: /CreateContent
+    status: unresolved
+    note: >
+      Present in the desktop app binary, but direct network probes returned an
+      unknown-dispatch error. Do not expose publicly yet.
+
+  - id: matrix_mixer_write
+    status: unresolved
+    note: >
+      Several sync and property routes acknowledge but do not change real Matrix
+      Mixer readback. Treat current Matrix protocol support as read-oriented.

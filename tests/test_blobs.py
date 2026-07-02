@@ -3,6 +3,7 @@ import unittest
 from unittest import mock
 
 from helix.blobs import (
+    MsgpackUnavailableError,
     build_property_blob,
     decode_msgpack_blob,
     decode_property_blob,
@@ -79,8 +80,10 @@ class TestBlobs(unittest.TestCase):
                 raise ImportError("no msgpack")
             return builtins.__import__(name, *args, **kwargs)
 
+        # A catchable library error, NOT SystemExit -- a missing dependency must
+        # never terminate the embedding process (e.g. the MCP server).
         with mock.patch("builtins.__import__", side_effect=fake_import):
-            with self.assertRaises(SystemExit):
+            with self.assertRaises(MsgpackUnavailableError):
                 build_property_blob("k", "v", "s")
 
 

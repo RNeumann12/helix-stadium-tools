@@ -97,8 +97,11 @@ def decode_osc(msg: bytes):
         elif ch == "F":
             vals.append(False)
         else:
+            # Unknown typetag: its payload size is unknown (e.g. 'd' is 8 bytes,
+            # not 4), so guessing an offset would desync every following arg.
+            # Record the marker and stop parsing this message.
             vals.append(("?", ch))
-            idx += 4
+            break
     return addr, typetags, vals
 
 

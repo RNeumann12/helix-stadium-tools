@@ -36,6 +36,17 @@ import { buildConnectionFailureStatus } from './src/utils/connection';
 import { formatTempoBpm } from './src/utils/format';
 import { coerceHelixBoolean, findFlows } from './src/utils/helixState';
 import {
+  BLOCK_TYPE_ORDER,
+  blockLabelOverrideKey,
+  buildParamDefaults,
+  clampParamValue,
+  effectBlockIndex,
+  ioBlockIndex,
+  isUsefulRealName,
+  paramStateKey,
+  rowToFlow,
+} from './src/utils/editorModel';
+import {
   MATRIX_LAYERS,
   MATRIX_MIXER_PROPERTY,
   applyMatrixMixerEvent,
@@ -367,19 +378,6 @@ export default function App() {
   }, [grid, ioGrid]);
 
   const rowLabels = ['1A', '1B', '2A', '2B'];
-  const rowToFlow = (row: PathIndex) => (row < 2 ? 0 : 1);
-  const ioBlockIndex = (row: PathIndex, ioType: IOType) => {
-    if (ioType === 'input') {
-      return row % 2 === 0 ? 0 : 14;
-    }
-    return row % 2 === 0 ? 13 : 27;
-  };
-
-  const effectBlockIndex = (row: PathIndex, slot: number) => (row % 2 === 0 ? slot + 1 : slot + 15);
-  const paramStateKey = (param: EditorParam) => {
-    const key = param.id !== null ? String(param.id) : param.property_key ?? param.key;
-    return param.harness && param.id !== null ? `h:${param.id}` : key;
-  };
   const cloneGrid = (prev: SignalFlowGrid): SignalFlowGrid =>
     prev.map((row) =>
       row.map((cell) =>
@@ -391,46 +389,7 @@ export default function App() {
           : null
       )
     );
-  const buildParamDefaults = (params: EditorParam[]) =>
-    params.reduce<Record<string, number | boolean>>((acc, param) => {
-      const key = paramStateKey(param);
-      if (!key || param.def === undefined) return acc;
-      acc[key] = param.def;
-      return acc;
-    }, {});
-  const clampParamValue = (param: EditorParam, value: number | boolean) => {
-    if (param.type === 'b') {
-      return typeof value === 'boolean' ? value : Boolean(Number(value));
-    }
-    const numeric = typeof value === 'boolean' ? (value ? 1 : 0) : Number(value);
-    if (!Number.isFinite(numeric)) {
-      return null;
-    }
-    let next = param.type === 'i' ? Math.round(numeric) : numeric;
-    if (typeof param.min === 'number') {
-      next = Math.max(param.min, next);
-    }
-    if (typeof param.max === 'number') {
-      next = Math.min(param.max, next);
-    }
-    return next;
-  };
-  const blockTypeOrder: BlockTypeKey[] = [
-    'amp',
-    'preamp',
-    'cab',
-    'distortion',
-    'delay',
-    'reverb',
-    'modulation',
-    'dynamics',
-    'eq',
-    'pitch_synth',
-    'wah_filter',
-    'volume_pan',
-    'looper',
-    'fx_loop',
-  ];
+  const blockTypeOrder = BLOCK_TYPE_ORDER as readonly BlockTypeKey[];
   const pickerModels = useMemo(() => {
     if (!pickerType) return [];
     const items = blockCatalog[pickerType].models;
@@ -461,10 +420,8 @@ export default function App() {
   const activePresetName = activePresetRef?.name ?? 'None';
   const activePresetStorageId =
     typeof activePresetRef?.rcid === 'number' ? activePresetRef.rcid : activePresetContentId;
-  const isUsefulRealName = (realName?: string | null) =>
-    Boolean(realName && realName.trim() && realName.trim().toLowerCase() !== 'line 6 original');
   const getBlockLabelOverrideKey = (path: number, blockId: number | undefined, modelId: number) =>
-    `${activePresetStorageId ?? 'live'}:${path}:${blockId ?? 'slot'}:${modelId}`;
+    blockLabelOverrideKey(activePresetStorageId, path, blockId, modelId);
   const getBlockDisplayName = (block: BlockData | null) => {
     if (!block) return '';
     const customName = block.customName?.trim();

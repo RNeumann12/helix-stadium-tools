@@ -39,6 +39,15 @@ class TestAddressing(unittest.TestCase):
         self.assertEqual(presets.address_to_position("3A", bank_size=8), 16)
         self.assertEqual(presets.position_to_address(16, bank_size=8), "3A")
 
+    def test_bank_beyond_setlist_capacity_is_invalid(self):
+        # 128 presets / bank size 4 = banks 1-32.
+        self.assertEqual(presets.address_to_position("32D"), 127)
+        self.assertIsNone(presets.address_to_position("33A"))
+        self.assertIsNone(presets.address_to_position("999A"))
+        self.assertFalse(presets.is_address("999A"))
+        # With bank size 8 the capacity allows only 16 banks.
+        self.assertIsNone(presets.address_to_position("17A", bank_size=8))
+
 
 if __name__ == "__main__":
     unittest.main()

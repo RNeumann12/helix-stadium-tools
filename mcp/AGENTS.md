@@ -119,7 +119,7 @@ Re-read `get_current_patch` after substantial changes to confirm the result.
 | Connection / status | `discover_devices`, `connect`, `get_status` |
 | Inspection | `get_current_patch`, `get_dsp_usage`, `list_snapshots` |
 | Undo (in-session) | `checkpoint`, `list_checkpoints`, `restore` |
-| Editing | `set_block_model`, `insert_block`, `append_block`, `next_empty_block`, `clear_block`, `clear_all_blocks`, `move_block`, `set_block_enable`, `set_param`, `copy_path`, `set_split`, `set_join`, `set_input_source`, `set_output_destination`, `add_parallel_path` |
+| Editing | `set_block_model`, `insert_block`, `append_block`, `next_empty_block`, `clear_block`, `clear_all_blocks`, `move_block`, `set_block_enable`, `set_param`, `enable_snapshot_control`, `copy_path`, `set_split`, `set_join`, `set_input_source`, `set_output_destination`, `add_parallel_path` |
 | Snapshots | `activate_snapshot`, `rename_snapshot`, `set_snapshot_color`, `copy_snapshot` |
 | Setlists & presets | `list_setlists`, `browse_setlist`, `refresh_setlists`, `list_presets`, `load_preset`, `save_preset`, `save_preset_as`, `rename_preset` |
 | Globals | `set_tempo`, `set_auto_cab`, `set_preset_notes` |

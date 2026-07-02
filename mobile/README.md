@@ -14,7 +14,7 @@ for the full notice.
 
 ## Requirements
 
-- Node.js 20+
+- Node.js 22 (matches CI; `mobile/.nvmrc` is provided for `nvm use`)
 - Xcode for iOS builds or Android Studio for Android builds
 - A Helix Stadium on the same Wi-Fi network with Remote Access enabled
 
@@ -22,7 +22,7 @@ for the full notice.
 
 ```bash
 cd mobile
-npm install
+npm ci
 ```
 
 ## Development commands

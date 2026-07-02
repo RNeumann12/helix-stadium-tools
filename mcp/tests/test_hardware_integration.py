@@ -12,7 +12,10 @@ a test self-skips if the patch lacks a parameter of the type it needs.
 Primary purpose: guard the regression where boolean ('b'-type) block params were
 sent as an OSC integer and silently ignored by the firmware (see
 ``test_session.test_set_param_value_bool_uses_boolean_payload`` for the unit-level
-check). This proves the write actually reaches hardware.
+check). This proves the write actually reaches hardware. Also guards the harness-
+param-write bug, where a harness-flagged param (e.g. Sidechain) was misdirected
+through the numbered-param path instead of the dedicated harness verb -- see
+``test_server_tools.TestSetParamHarness`` for the unit-level check.
 """
 
 import os
@@ -124,6 +127,25 @@ class TestHardwareIntegration(unittest.TestCase):
             self.skipTest("loaded patch has no enum block param to exercise")
         path_no, pos, name, original, model_id = found
         labels = self.catalog.get_model(model_id).get_param(name).valid_values
+        target = next(lbl for lbl in labels if lbl != original)
+        self.addCleanup(self._set, path_no, pos, name, original)
+
+        self._set(path_no, pos, name, target)
+        self.assertEqual(self._read_param(path_no, pos, name), target)
+
+    def test_harness_param_write_reaches_hardware(self):
+        # Regression for the harness-param-write bug: a harness-flagged param
+        # (e.g. a dynamics block's Sidechain) must go out via the dedicated
+        # /HarnessParamValueSet verb. Its catalog id is drawn from a separate id
+        # space and routinely collides with a real numbered param's id on the
+        # same model, so writing it through the numbered-param path silently
+        # misses the field (or worse, hits the colliding param instead) — see
+        # docs/TECHNICAL_DETAILS.md -> "Harness parameter writes".
+        found = self._find_param(lambda p: p.harness and p.is_enum and len(p.valid_values or []) >= 2)
+        if not found:
+            self.skipTest("loaded patch has no harness block param to exercise")
+        path_no, pos, name, original, model_id = found
+        labels = self.catalog.get_model(model_id).get_harness_param(name).valid_values
         target = next(lbl for lbl in labels if lbl != original)
         self.addCleanup(self._set, path_no, pos, name, original)
 

@@ -93,7 +93,7 @@ confirm-gated, read-back verified, never touches stored presets)
 **Editing (live edit buffer):** `set_block_model`, `insert_block`, `append_block`
 (add a model to the end of a row), `next_empty_block` (find the next free slot),
 `clear_block`, `clear_all_blocks`, `move_block`, `set_block_enable`, `set_param`,
-`copy_path`, `set_split`, `set_join`
+`enable_snapshot_control`, `copy_path`, `set_split`, `set_join`
 
 **Snapshots:** `activate_snapshot`, `rename_snapshot`, `set_snapshot_color`,
 `copy_snapshot`
@@ -132,6 +132,18 @@ address, name, and setlist.
 
 If you don't pass `model=`, the server reads the edit buffer to learn which model is
 at that block.
+
+### Snapshot-controlled parameters
+
+Use `enable_snapshot_control` to make a specific block parameter follow snapshots:
+
+```json
+{"path": 0, "block": 1, "param": "Drive"}
+```
+
+It resolves model/parameter names the same way `set_param` does. Omit `value` to
+preserve the current value, or pass `value` to set the selected snapshot's value
+while enabling control. `snapshot_index` defaults to the active snapshot.
 
 ### Safety
 

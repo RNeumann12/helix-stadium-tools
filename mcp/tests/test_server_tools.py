@@ -24,6 +24,23 @@ def edit_buffer_with_2204_at_path0_pos1():
     ]}
 
 
+def edit_buffer_with_rochester_comp_at_path0_pos1():
+    """Rochester Comp (id 31) at path 0, position 1: its harness Sidechain (id 1,
+    value index 3 = "Mic") and ordinary Gain (id 1, value 3) share the same
+    numbered id -- the exact collision the harness-param-write bug hinges on."""
+    block = {
+        "id__": 200,
+        "enbl": True,
+        "mdls": [{"id__": 31, "parm": [{"pid_": 1, "valu": 3.0}]}],
+        "hrns": {"id__": 830, "parm": [{"pid_": 1, "valu": 3}]},
+    }
+    flow0 = {"blks": [block], "bmap": [-1, 0]}
+    flow1 = {"blks": [], "bmap": []}
+    return {"sfg_": {"flow": [flow0, flow1]}, "snps": [
+        {"si__": 0, "name": "Verse", "colr": 1, "bpm_": 120},
+    ]}
+
+
 def _blk(model_id, params=None):
     return {"id__": model_id, "enbl": True, "mdls": [{"id__": model_id, "parm": params or []}]}
 
@@ -70,6 +87,10 @@ class FakeSession:
     def get_snapshots(self):
         self.calls.append(("get_snapshots", (), {}))
         return self._edit_buffer.get("snps")
+
+    def get_snapshot_targets(self, index):
+        self.calls.append(("get_snapshot_targets", (index,), {}))
+        return [16, 17]
 
     def get_product_info(self):
         return {"name": "Helix Stadium", "firmware": "1.0"}
@@ -184,8 +205,21 @@ class FakeSession:
         self._edited = True
         return 0
 
-    def set_param_value(self, path, pos, param_id, value, slot=0, value_type="f"):
-        self.calls.append(("set_param_value", (path, pos, param_id, value), {"slot": slot, "value_type": value_type}))
+    def set_param_value(self, path, pos, param_id, value, slot=0, flags=-1, value_type="f"):
+        self.calls.append(
+            ("set_param_value", (path, pos, param_id, value), {"slot": slot, "flags": flags, "value_type": value_type})
+        )
+        self._edited = True
+        return 0
+
+    def set_param_snapshot_control(self, path, pos, param_id, value, snapshot_index, slot=0, value_type="f"):
+        self.calls.append(
+            (
+                "set_param_snapshot_control",
+                (path, pos, param_id, value, snapshot_index),
+                {"slot": slot, "value_type": value_type},
+            )
+        )
         self._edited = True
         return 0
 
@@ -274,6 +308,89 @@ class TestSetParam(unittest.TestCase):
         res = tools.set_param(path=1, block=2, param="Drive", value=5)
         self.assertFalse(res["ok"])
         self.assertIn("no block", res["error"].lower())
+
+    def test_enable_snapshot_control_preserves_current_value(self):
+        tools, sess = make_tools()
+        res = tools.enable_snapshot_control(path=0, block=1, param="Drive")
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["model"], "2204 Mod")
+        self.assertEqual(res["param"], "Drive")
+        self.assertEqual(res["snapshot_index"], 0)
+        self.assertAlmostEqual(res["raw_value"], 0.33)
+        self.assertEqual(res["snapshot_targets"], [16, 17])
+        name, args, kwargs = sess.find_call("set_param_snapshot_control")
+        self.assertEqual(args[:5], (0, 1, 1, 0.33, 0))
+        self.assertEqual(kwargs["value_type"], "f")
+
+    def test_enable_snapshot_control_sets_value_and_snapshot(self):
+        tools, sess = make_tools()
+        res = tools.enable_snapshot_control(path=0, block=1, param="Drive", value=5, snapshot_index=3)
+        self.assertTrue(res["ok"], res)
+        self.assertAlmostEqual(res["raw_value"], 0.5)
+        self.assertEqual(res["requested_value"], 5)
+        self.assertEqual(res["snapshot_flag"], 3)
+        name, args, kwargs = sess.find_call("set_param_snapshot_control")
+        self.assertEqual(args[:5], (0, 1, 1, 0.5, 3))
+
+    def test_enable_snapshot_control_requires_value_if_current_missing(self):
+        buf = edit_buffer_with_2204_at_path0_pos1()
+        buf["sfg_"]["flow"][0]["blks"][0]["mdls"][0]["parm"] = []
+        tools, sess = make_tools(session=FakeSession(edit_buffer=buf))
+        res = tools.enable_snapshot_control(path=0, block=1, param="Drive")
+        self.assertFalse(res["ok"])
+        self.assertIn("pass value", res["error"])
+        self.assertIsNone(sess.find_call("set_param_snapshot_control"))
+
+
+class TestSetParamHarness(unittest.TestCase):
+    """Regression coverage for the harness-param-write bug: a harness param
+    (e.g. Sidechain) must never go out as a plain numbered /ParamValueSet, since
+    its catalog id routinely collides with a real numbered param's id on the
+    same model (here: Rochester Comp's Sidechain and Gain both use id 1)."""
+
+    def test_set_param_harness_dispatches_to_harness_verb(self):
+        buf = edit_buffer_with_rochester_comp_at_path0_pos1()
+        tools, sess = make_tools(session=FakeSession(edit_buffer=buf))
+        res = tools.set_param(path=0, block=1, param="Sidechain", value="Mic")
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["model"], "Rochester Comp")
+        self.assertEqual(res["param"], "Sidechain")
+        self.assertIsNone(sess.find_call("set_param_value"))
+        name, args, kwargs = sess.find_call("set_harness_param_value")
+        self.assertEqual(args[:3], (0, 1, 1))
+        self.assertEqual(args[3], 3)  # index of "Mic"
+        self.assertEqual(kwargs["value_type"], "i")
+
+    def test_set_param_ordinary_param_unaffected_by_colliding_harness_id(self):
+        buf = edit_buffer_with_rochester_comp_at_path0_pos1()
+        tools, sess = make_tools(session=FakeSession(edit_buffer=buf))
+        res = tools.set_param(path=0, block=1, param="Gain", value=5)
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["param"], "Gain")
+        self.assertIsNone(sess.find_call("set_harness_param_value"))
+        name, args, kwargs = sess.find_call("set_param_value")
+        self.assertEqual(args[:3], (0, 1, 1))
+        self.assertAlmostEqual(args[3], 5)
+
+    def test_enable_snapshot_control_harness_dispatches_to_harness_verb(self):
+        buf = edit_buffer_with_rochester_comp_at_path0_pos1()
+        tools, sess = make_tools(session=FakeSession(edit_buffer=buf))
+        res = tools.enable_snapshot_control(path=0, block=1, param="Sidechain", snapshot_index=2)
+        self.assertTrue(res["ok"], res)
+        self.assertIsNone(sess.find_call("set_param_snapshot_control"))
+        name, args, kwargs = sess.find_call("set_harness_param_value")
+        self.assertEqual(args[:3], (0, 1, 1))
+        self.assertEqual(args[3], 3)  # preserved current raw value ("Mic")
+        self.assertEqual(kwargs["flags"], 2)
+
+    def test_get_current_patch_shows_harness_param_distinct_from_colliding_gain(self):
+        buf = edit_buffer_with_rochester_comp_at_path0_pos1()
+        tools, _ = make_tools(session=FakeSession(edit_buffer=buf))
+        patch = tools.get_current_patch()
+        blk = next(b for b in patch["paths"][0]["blocks"] if b["position"] == 1)
+        params = {p["name"]: p["value"] for p in blk["params"]}
+        self.assertEqual(params["Sidechain"], "Mic")
+        self.assertEqual(params["Gain"], 3)
 
 
 class TestEditing(unittest.TestCase):
@@ -827,6 +944,15 @@ class TestBatch(unittest.TestCase):
         self.assertEqual(res["completed"], 0)
         self.assertIn("set_param", res["error"])
 
+    def test_apply_actions_supports_snapshot_control(self):
+        tools, sess = make_tools()
+        res = tools.apply_actions(
+            [{"op": "enable_snapshot_control", "path": 0, "block": 1, "param": "Drive", "snapshot_index": 2}]
+        )
+        self.assertTrue(res["ok"], res)
+        name, args, kwargs = sess.find_call("set_param_snapshot_control")
+        self.assertEqual(args[:5], (0, 1, 1, 0.33, 2))
+
 
 class TestGlobals(unittest.TestCase):
     def test_set_tempo_defaults_to_global_scope(self):
@@ -1069,6 +1195,112 @@ class TestServerWiring(unittest.TestCase):
     def test_every_tool_has_a_description(self):
         for t in self._tool_names():
             self.assertTrue((t.description or "").strip(), f"{t.name} has no description")
+
+
+class TestConnectionLoss(unittest.TestCase):
+    """Hard socket errors must return a structured result and drop the session."""
+
+    def test_oserror_in_read_path_reports_connection_lost(self):
+        class DyingSession(FakeSession):
+            def get_edit_buffer_state(self):
+                raise ConnectionResetError("socket died")
+
+        tools, _ = make_tools(DyingSession())
+        tools.conn.get_session()  # establish the cached session
+        self.assertTrue(tools.conn.is_connected)
+        res = tools.get_current_patch()
+        self.assertFalse(res["ok"])
+        self.assertTrue(res.get("connection_lost"), res)
+        self.assertTrue(res.get("not_connected"), res)
+        # The dead session was dropped so the next call reconnects lazily.
+        self.assertFalse(tools.conn.is_connected)
+
+    def test_oserror_in_run_path_reports_connection_lost(self):
+        class DyingSession(FakeSession):
+            def set_block_enable(self, *args, **kwargs):
+                raise BrokenPipeError("gone")
+
+        tools, _ = make_tools(DyingSession())
+        res = tools.set_block_enable(0, 1, True)
+        self.assertFalse(res["ok"])
+        self.assertTrue(res.get("connection_lost"), res)
+        self.assertFalse(tools.conn.is_connected)
+
+
+class TestCheckpointPresetGuard(unittest.TestCase):
+    def _switching_session(self):
+        class SwitchingSession(FakeSession):
+            active_cid = 490
+
+            def get_active_preset_content_id(self):
+                return self.active_cid
+
+        return SwitchingSession()
+
+    def test_restore_refuses_when_active_preset_changed(self):
+        import importlib.util
+
+        if importlib.util.find_spec("msgpack") is None:
+            self.skipTest("msgpack not installed")
+        sess = self._switching_session()
+        tools, _ = make_tools(sess)
+        tools.checkpoint("orig")
+        sess.active_cid = 999  # preset switched on the hardware, unseen by the MCP
+        res = tools.restore(confirm=True)
+        self.assertFalse(res["ok"])
+        self.assertTrue(res.get("preset_mismatch"), res)
+        self.assertEqual(res["checkpoint_cid"], 490)
+        self.assertEqual(res["active_cid"], 999)
+        # force=true overrides the guard.
+        res2 = tools.restore(confirm=True, force=True)
+        self.assertTrue(res2["ok"], res2)
+
+    def test_restore_allows_same_preset(self):
+        import importlib.util
+
+        if importlib.util.find_spec("msgpack") is None:
+            self.skipTest("msgpack not installed")
+        tools, _ = make_tools()
+        tools.checkpoint("orig")
+        res = tools.restore(confirm=True)
+        self.assertTrue(res["ok"], res)
+
+    def test_checkpoint_cap_evicts_oldest(self):
+        tools, _ = make_tools()
+        for i in range(HelixTools.MAX_CHECKPOINTS):
+            self.assertTrue(tools.checkpoint(f"c{i}")["ok"])
+        res = tools.checkpoint("newest")
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["checkpoint_count"], HelixTools.MAX_CHECKPOINTS)
+        self.assertEqual(res["evicted_oldest"], "c0")
+        labels = [c["label"] for c in tools.list_checkpoints()["checkpoints"]]
+        self.assertNotIn("c0", labels)
+        self.assertIn("newest", labels)
+
+
+class TestResolutionEdgeCases(unittest.TestCase):
+    def test_browse_setlist_unknown_int_errors(self):
+        tools, _ = make_tools()
+        res = tools.browse_setlist(setlist=99999)  # neither a cid nor an index
+        self.assertFalse(res["ok"])
+        self.assertIn("No setlist matches", res["error"])
+
+    def test_get_current_patch_max_params_zero_hides_params(self):
+        tools, _ = make_tools()
+        res = tools.get_current_patch(max_params=0)
+        self.assertTrue(res["ok"], res)
+        for path in res["paths"]:
+            for block in path["blocks"]:
+                self.assertNotIn("params", block)
+
+    def test_save_as_gate_names_current_slot_contents(self):
+        tools, _ = make_tools(_FakeWithBlankSlot())
+        res = tools.save_preset_as()  # auto-pick, no confirm
+        self.assertFalse(res["ok"])
+        self.assertTrue(res["requires_confirmation"])
+        self.assertTrue(res.get("auto_picked"), res)
+        self.assertIn("auto-picked slot", res["error"])
+        self.assertIn("New Preset", res["error"])
 
 
 if __name__ == "__main__":

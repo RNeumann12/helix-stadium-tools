@@ -576,6 +576,71 @@ Input/Output blocks live inside each `sfg_.flow` entry, alongside standard block
 
 Row B inputs (1B/2B) are derived from the split and are not directly configurable in the editor UI.
 
+## Harness parameter writes (fixed MCP bug, not a wire-protocol gap)
+
+Some catalog params are flagged `"harness": true` in `generated/helix-models/all_models.json`
+— e.g. every dynamics/filter block's **Sidechain** (catalog key `ControlSource`). These
+live in a genuinely separate on-device structure from ordinary numbered params:
+`helix/editbuffer.py` (~line 150) parses a block's `hrns` field into its own
+`harness_params` list, distinct from the block's ordinary `parm` list, and
+`helix/session.py::set_harness_param_value` (~line 1002) sends the dedicated
+`/HarnessParamValueSet` verb for these. `restore` and `move_block`'s replay logic
+already do this correctly (`session.py` ~lines 1250 and 1419, iterating
+`entry.get("harness_params", [])`).
+
+**Bug (fixed):** `HelixTools.set_param` (`mcp/helix_mcp/tools.py:735`) and
+`HelixTools.enable_snapshot_control` (`tools.py:766`, via `set_param_snapshot_control`
+at `tools.py:821`) did not check this flag. Both resolved the parameter through the
+ordinary numbered-param path (`resolved.get_param(param)` → `param_def.id`) and sent
+a plain `/ParamValueSet` regardless. Because a harness param's catalog `id` routinely
+collides with a real numbered parameter's `id` on the same model (observed: Rochester
+Comp — `Sidechain` id=1 (type i) vs `Gain` id=1 (type f); Kinky Comp — `Sidechain` id=1
+vs `Sensitivity` id=1; LA Studio Comp — `Sidechain` id=1 vs `Peak Reduction` id=1), the
+write was misdirected rather than simply ignored.
+
+**Live repro (2026-07-01, p35x1.local):** `set_param(path=1, block=1, param="Sidechain",
+value="Off")` returns `{ok:true, raw_value:0}`, but an immediate `get_current_patch`
+call — a live, uncached `EditBufferStateGet` read, not a client-side cache — never
+reflects the change; it keeps showing the model's pre-existing harness value ("Mic",
+then "Instrument 1" after a model swap). Reproduced across two compressor models and
+two block positions on path 1 (path 0 appeared to accept the same write, but given the
+id collision that may equally have been a coincidence rather than a genuine write —
+unconfirmed without a packet capture). The device's own front-panel UI read the field
+correctly ("Off") regardless, so the true on-device harness state was very likely
+never actually touched by the misdirected numbered-param write.
+
+**Fix (2026-07-01):** `ModelParam` now carries a `harness` bool, backfilled at
+catalog-load time (`ModelCatalog._apply_harness_flags`) from
+`generated/helix-models/all_models.json` — the markdown knowledge files
+`catalog.py` parses at runtime carry a harness param's wire id but drop the flag
+itself, so it's cross-referenced by (normalized model name, normalized param
+name). `set_param` and `enable_snapshot_control` now check `param_def.harness`
+and dispatch to `session.set_harness_param_value` (using the harness param's own
+id) instead of the numbered-param verb when set. `Model.get_param`'s id-based
+branch now skips harness entries, so a colliding numbered id resolves to the
+correct (non-harness) definition; `Model.get_harness_param` does the harness-only
+lookup. `get_current_patch` (`mcp/helix_mcp/formatting.py`) previously never
+surfaced harness params at all (`_summarize_block` only read `entry["params"]`,
+not `entry["harness_params"]`) — it now shows both, resolved against their
+respective tables, so read-back verification actually works.
+
+Regression coverage: `mcp/tests/test_server_tools.py::TestSetParamHarness` (unit,
+passing — synthetic Rochester Comp fixture reproducing the real Sidechain/Gain
+id=1 collision) and
+`mcp/tests/test_hardware_integration.py::test_harness_param_write_reaches_hardware`
+(opt-in live-device test, mirrors the existing bool-param test; **ran green
+against p35x1.local** via the project's own `.venv\Scripts\python.exe` -- a live
+harness param was written to a new value, read back as actually changed, then
+restored via cleanup; nothing was saved). git-bash's `python` failed to resolve
+the `.local` mDNS hostname during this run (`getaddrinfo failed`) while native
+Windows Python resolved it fine -- use the venv's `python.exe` directly (or
+another native-resolver shell) if you hit the same thing. Any MCP server
+session already running when this fix lands still needs a restart before its
+live `set_param`/`enable_snapshot_control` tools pick it up (tools only load at
+startup): `HELIX_HW_TEST=1 HELIX_HOST=p35x1.local .venv\Scripts\python.exe -m
+unittest discover -s mcp/tests -t mcp -k TestHardwareIntegration -v` (from
+`helix-stadium-tools/`).
+
 ## Remote access
 
 The device exposes a Remote Access setting (Allow / Deny / Require PIN). If PIN is required, additional authorisation steps are expected. This flow is not yet reverse engineered.

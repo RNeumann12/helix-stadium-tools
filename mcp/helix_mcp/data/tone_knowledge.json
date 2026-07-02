@@ -63,6 +63,132 @@
         {"role": "cab", "model": "8x10 SVT AV"}
       ],
       "chain_order_note": "Keep a clean low end and blend grit in parallel: clean DI/amp on Row A, a distortion (e.g. Obsidian 7000, Blend ~50) on Row B, summed via add_parallel_path. The dirt adds presence that cuts through without losing the fundamental."
+    },
+    {
+      "name": "Indie Edge Clean",
+      "tags": ["indie", "edge-of-breakup", "clean", "jangly", "rhythm", "alternative"],
+      "chain": [
+        {"role": "comp", "model": "Kinky Comp", "key_params": {"Sensitivity": "4.5", "Mix": "60"}},
+        {"role": "amp", "model": "US Deluxe Nrm", "key_params": {"Drive": "4.2", "Bass": "4.5", "Mid": "5.5", "Treble": "6.2", "Presence": "5", "Master": "5"}},
+        {"role": "cab", "model": "1x12 US Deluxe"},
+        {"role": "delay", "model": "Transistor Tape", "key_params": {"Feedback": "22", "Mix": "18"}},
+        {"role": "reverb", "model": "Dynamic Room", "key_params": {"Decay": "3.5", "Mix": "18"}}
+      ],
+      "chain_order_note": "Keep the amp just starting to hair up, then use pick attack and guitar volume for dynamics. Tape delay and room reverb stay low enough to widen the part without turning the rhythm cloudy."
+    },
+    {
+      "name": "Country / Surf Twang",
+      "tags": ["country", "surf", "twang", "clean", "slapback", "spring-like"],
+      "chain": [
+        {"role": "comp", "model": "Deluxe Comp", "key_params": {"Threshold": "-26", "Ratio": "4", "Mix": "80"}},
+        {"role": "amp", "model": "US Princess", "key_params": {"Drive": "3.5", "Bass": "4.5", "Mid": "4.5", "Treble": "6.8", "Presence": "6", "Master": "4"}},
+        {"role": "cab", "model": "1x10 US Princess"},
+        {"role": "delay", "model": "Simple Delay", "key_params": {"Feedback": "12", "Mix": "16"}},
+        {"role": "reverb", "model": "Dynamic Plate", "key_params": {"Decay": "3.2", "Mix": "18"}}
+      ],
+      "chain_order_note": "Compression first gives snap and evenness, a bright small combo supplies the twang, and a short low-feedback delay gives slapback. Keep reverb pre-delay/decay modest for faster picking."
+    },
+    {
+      "name": "Vox Chime Pop",
+      "tags": ["vox", "chime", "pop", "british", "clean", "edge-of-breakup"],
+      "chain": [
+        {"role": "boost", "model": "Kinky Boost", "key_params": {"Drive": "2.5", "Boost": "5", "Bright": "On"}},
+        {"role": "amp", "model": "Essex A30", "key_params": {"Drive": "4.8", "Bass": "4", "Cut": "4.5", "Treble": "6", "Presence": "5.5", "Master": "5"}},
+        {"role": "cab", "model": "2x12 Blue Bell"},
+        {"role": "modulation", "model": "Chorus", "key_params": {"Mix": "18"}},
+        {"role": "reverb", "model": "Dynamic Hall", "key_params": {"Decay": "4", "Mix": "16"}}
+      ],
+      "chain_order_note": "The bright boost should lift the front end rather than add obvious dirt. Use the amp Cut control as the main ice-pick control after setting Treble."
+    },
+    {
+      "name": "Shoegaze Wall",
+      "tags": ["shoegaze", "dream-pop", "wall", "ambient", "fuzz", "reverb"],
+      "chain": [
+        {"role": "drive", "model": "Teemah!", "key_params": {"Gain": "4", "Level": "6"}},
+        {"role": "amp", "model": "Jazz Rivet 120", "key_params": {"Drive": "3.2", "Bass": "5", "Mid": "5", "Treble": "5.8", "Presence": "5", "Master": "4"}},
+        {"role": "cab", "model": "2x12 Jazz Rivet"},
+        {"role": "modulation", "model": "Ubiquitous Vibe", "key_params": {"Rate": "2.2", "Intensity": "4", "Mix": "25"}},
+        {"role": "delay", "model": "Adriatic Delay", "key_params": {"Feedback": "45", "Mix": "32"}},
+        {"role": "reverb", "model": "Glitz", "key_params": {"Decay": "7", "Mix": "38"}}
+      ],
+      "chain_order_note": "For the classic smeared wall, put gain before a clean solid-state-style amp, then stack movement, delay, and reverb after the cab. If the attack disappears, lower reverb Mix before adding treble."
+    },
+    {
+      "name": "80s Hot-Rodded Lead",
+      "tags": ["80s", "lead", "hair-metal", "hot-rodded", "delay", "solo"],
+      "chain": [
+        {"role": "boost", "model": "Scream 808", "key_params": {"Gain": "1.5", "Tone": "5.5", "Level": "7"}},
+        {"role": "amp", "model": "Placater Dirty", "key_params": {"Drive": "6.5", "Bass": "4.5", "Mid": "6.2", "Treble": "6", "Presence": "5.5", "Master": "5"}},
+        {"role": "cab", "model": "4x12 Greenback 25"},
+        {"role": "delay", "model": "Transistor Tape", "key_params": {"Feedback": "28", "Mix": "23"}},
+        {"role": "reverb", "model": "Dynamic Plate", "key_params": {"Decay": "4.5", "Mix": "18"}}
+      ],
+      "chain_order_note": "Use the boost mainly to tighten and add sustain; the mid-forward cab keeps the lead audible. Delay should be obvious when playing alone but still tucked under fast passages."
+    },
+    {
+      "name": "Prog Metal Lead",
+      "tags": ["prog", "metal", "lead", "modern", "sustain", "delay"],
+      "chain": [
+        {"role": "gate", "model": "Noise Gate", "key_params": {"Threshold": "-60", "Decay": "4"}},
+        {"role": "boost", "model": "Minotaur", "key_params": {"Gain": "1.8", "Tone": "5.5", "Level": "7.5"}},
+        {"role": "amp", "model": "Archetype Lead", "key_params": {"Drive": "6", "Bass": "4.8", "Mid": "5.8", "Treble": "5.8", "Presence": "5.2", "Master": "5"}},
+        {"role": "cab", "model": "4x12 Cali V30"},
+        {"role": "delay", "model": "Simple Delay", "key_params": {"Feedback": "30", "Mix": "22"}},
+        {"role": "reverb", "model": "Dynamic Hall", "key_params": {"Decay": "4.5", "Mix": "15"}}
+      ],
+      "chain_order_note": "Compared with rhythm metal, keep more mids and a little less front-end clamp. Time effects sit after the cab so legato and wide bends stay fluid."
+    },
+    {
+      "name": "Stoner Doom Fuzz",
+      "tags": ["stoner", "doom", "fuzz", "sludge", "heavy", "slow"],
+      "chain": [
+        {"role": "fuzz", "model": "Triangle Fuzz", "key_params": {"Sustain": "7.5", "Tone": "4.2", "Level": "6"}},
+        {"role": "amp", "model": "Mandarin Rocker", "key_params": {"Drive": "6", "Bass": "6.5", "Mid": "6", "Treble": "4.8", "Master": "6"}},
+        {"role": "cab", "model": "4x12 Uber V30"},
+        {"role": "reverb", "model": "Dynamic Plate", "key_params": {"Decay": "5", "Mix": "14"}}
+      ],
+      "chain_order_note": "The fuzz supplies saturation and sag, while the amp and cab supply weight. Keep Treble modest and mids healthy; too much Bass before the cab can make the low end fold."
+    },
+    {
+      "name": "Punk Plexi Crunch",
+      "tags": ["punk", "garage", "plexi", "crunch", "raw", "rhythm"],
+      "chain": [
+        {"role": "amp", "model": "Brit Plexi Brt", "key_params": {"Drive": "6.5", "Bass": "4.8", "Mid": "6.5", "Treble": "6", "Presence": "5.5", "Master": "6"}},
+        {"role": "cab", "model": "4x12 Greenback 25"},
+        {"role": "reverb", "model": "Dynamic Room", "key_params": {"Decay": "2.2", "Mix": "10"}}
+      ],
+      "chain_order_note": "Let the amp be raw and mid-forward. Skip heavy ambience; a small room keeps it from sounding DI-dry without softening the attack."
+    },
+    {
+      "name": "Vintage Bass Pocket",
+      "tags": ["bass", "vintage", "motown", "soul", "warm", "round"],
+      "chain": [
+        {"role": "comp", "model": "LA Studio Comp", "key_params": {"Peak Reduction": "5.5", "Gain": "5", "Mix": "85"}},
+        {"role": "amp", "model": "Ampeg B-15NF", "key_params": {"Drive": "4.2", "Bass": "5.8", "Low Mid": "5.5", "High Mid": "4.5", "Treble": "4", "Master": "5"}},
+        {"role": "cab", "model": "1x15 Ampeg B-15"}
+      ],
+      "chain_order_note": "Round, controlled lows come from compression into a small vintage cab. Keep highs restrained and use low mids for note definition."
+    },
+    {
+      "name": "Modern Bass Grind",
+      "tags": ["bass", "metal", "modern", "grind", "parallel", "pick"],
+      "chain": [
+        {"role": "comp", "model": "LA Studio Comp", "key_params": {"Peak Reduction": "4.5", "Gain": "5", "Mix": "75"}},
+        {"role": "drive", "model": "Obsidian 7000", "key_params": {"Drive": "5.5", "Blend": "45", "Attack": "6", "Level": "6"}},
+        {"role": "amp", "model": "Cali 400 Ch2", "key_params": {"Drive": "4.5", "Bass": "5.5", "Mid": "5", "High Mid": "6", "Treble": "5.5", "Master": "5"}},
+        {"role": "cab", "model": "8x10 SVT AV"}
+      ],
+      "chain_order_note": "For the most mix-ready result, keep the distorted voice parallel to a clean low-end row and sum them. The Obsidian blend can work in series, but parallel keeps the fundamental safer."
+    },
+    {
+      "name": "Jazz Clean",
+      "tags": ["jazz", "clean", "warm", "chord-melody", "solid-state"],
+      "chain": [
+        {"role": "amp", "model": "Jazz Rivet 120", "key_params": {"Drive": "2.5", "Bass": "5.5", "Mid": "5.8", "Treble": "4.8", "Presence": "4.5", "Master": "4"}},
+        {"role": "cab", "model": "2x12 Jazz Rivet"},
+        {"role": "reverb", "model": "Dynamic Room", "key_params": {"Decay": "2.8", "Mix": "14"}}
+      ],
+      "chain_order_note": "Keep Drive low and avoid big time effects. Warmth should come from mids and the guitar tone control first; add Bass only if the cab still feels thin."
     }
   ],
   "pairings": {
@@ -70,8 +196,17 @@
     "Brit 2204": ["4x12 Greenback 25", "4x12 Greenback 30"],
     "Mail Order Twin": ["1x12 Blue Bell", "2x12 Blue Bell"],
     "Cali 2C+": ["4x12 Brit V30", "4x12 1960A T75"],
+    "US Deluxe Nrm": ["1x12 US Deluxe", "2x12 Double C12N"],
+    "US Princess": ["1x10 US Princess"],
+    "Essex A30": ["2x12 Blue Bell", "2x12 Match H30"],
+    "Jazz Rivet 120": ["2x12 Jazz Rivet"],
+    "Placater Dirty": ["4x12 Greenback 25", "4x12 Cali V30"],
+    "Archetype Lead": ["4x12 Cali V30", "4x12 Uber V30"],
+    "Mandarin Rocker": ["4x12 Uber V30", "4x12 Brit V30"],
+    "Brit Plexi Brt": ["4x12 Greenback 25", "4x12 WhoWatt 100"],
     "Cali Bass": ["8x10 SVT AV"],
-    "Ampeg B-15NF": ["8x10 SVT AV"]
+    "Ampeg B-15NF": ["1x15 Ampeg B-15", "8x10 SVT AV"],
+    "Cali 400 Ch2": ["8x10 SVT AV", "2x15 Brute"]
   },
   "adjustments": {
     "brighter": [
@@ -115,6 +250,32 @@
     ],
     "thinner": [
       {"param": "Bass", "direction": "-", "suggested_delta": 1.5}
+    ],
+    "less muddy": [
+      {"param": "Bass", "direction": "-", "suggested_delta": 1.0},
+      {"param": "Mid", "direction": "+", "suggested_delta": 0.8},
+      {"note": "Use cab High Cut/Low Cut if available: raise Low Cut until palm mutes clear up, then restore body with amp mids rather than more bass."}
+    ],
+    "more pick attack": [
+      {"param": "Presence", "direction": "+", "suggested_delta": 0.8},
+      {"param": "Treble", "direction": "+", "suggested_delta": 0.8},
+      {"note": "For bass, raise Obsidian 7000 Attack or amp High Mid before adding broad treble."}
+    ],
+    "less fizzy": [
+      {"param": "Presence", "direction": "-", "suggested_delta": 1.0},
+      {"param": "Treble", "direction": "-", "suggested_delta": 0.8},
+      {"note": "Prefer cab High Cut when the fizz is only in the top end; lowering amp Presence changes feel as well as brightness."}
+    ],
+    "more space": [
+      {"note": "Add delay before reverb, then raise delay Mix/Feedback first; use reverb Mix second so the dry attack stays intelligible."}
+    ],
+    "more slapback": [
+      {"note": "Use a Simple Delay or Transistor Tape after the cab with low Feedback and Mix around 12-18 for country, rockabilly, and surf-style repeats."}
+    ],
+    "more vintage": [
+      {"param": "Drive", "direction": "-", "suggested_delta": 0.8},
+      {"param": "Treble", "direction": "-", "suggested_delta": 0.8},
+      {"note": "Choose smaller or older-style cabs and keep time effects darker and lower in the mix."}
     ]
   }
 }

@@ -105,6 +105,8 @@ def build_server(tools: HelixTools | None = None) -> FastMCP:
             "next_empty_block / append_block to avoid position math.\n"
             "- set_param takes natural values: Drive 5, Mic '67 Cond', Polarity 'Inverted'. "
             "The wire conversion is automatic.\n"
+            "- enable_snapshot_control marks a specific block parameter as snapshot-controlled "
+            "without requiring raw param IDs; pass value= to set the selected snapshot's value.\n"
             "- Edits hit the LIVE EDIT BUFFER and are NOT permanent. save_preset is "
             "DESTRUCTIVE and gated behind confirm=true. load_preset discards unsaved edits.\n"
             "- For an in-session undo, call checkpoint before risky edits and restore to "
@@ -225,11 +227,13 @@ def build_server(tools: HelixTools | None = None) -> FastMCP:
         return tools.list_checkpoints()
 
     @mcp.tool()
-    def restore(label: Any = None, confirm: bool = False) -> dict:
+    def restore(label: Any = None, confirm: bool = False, force: bool = False) -> dict:
         """Restore a checkpoint into the live edit buffer (most recent by default;
         pass an index or label). Overwrites the buffer only, never a stored preset;
-        read-back verified. Requires confirm=true (discards current edits)."""
-        return tools.restore(label=label, confirm=confirm)
+        read-back verified. Requires confirm=true (discards current edits). Refuses
+        with preset_mismatch if the active preset changed since the checkpoint;
+        force=true overrides."""
+        return tools.restore(label=label, confirm=confirm, force=force)
 
     # --- editing -------------------------------------------------------------
     @mcp.tool()
@@ -272,7 +276,8 @@ def build_server(tools: HelixTools | None = None) -> FastMCP:
     def move_block(path: int, from_block: int, to_block: int, overwrite: bool = False) -> dict:
         """Move a signal block (model + params + enable state) from one position
         to another on the same path. Positions: 1-12 row A, 15-26 row B. The
-        destination must be empty unless overwrite=true. Read-back verified."""
+        destination must be empty unless overwrite=true. Read-back verified.
+        Per-snapshot values and controller assignments are not carried over."""
         return tools.move_block(path=path, from_block=from_block, to_block=to_block, overwrite=overwrite)
 
     @mcp.tool()
@@ -287,6 +292,31 @@ def build_server(tools: HelixTools | None = None) -> FastMCP:
         converted to the raw wire value automatically. Pass model= to skip the
         edit-buffer lookup that infers which model is at the block."""
         return tools.set_param(path=path, block=block, param=param, value=value, model=model, slot=slot)
+
+    @mcp.tool()
+    def enable_snapshot_control(
+        path: int,
+        block: int,
+        param: str,
+        value: Any = None,
+        model: str | None = None,
+        slot: int = 0,
+        snapshot_index: int | None = None,
+    ) -> dict:
+        """Enable snapshot control for one block parameter. path/block/param are
+        the same as set_param. value is optional; omit it to preserve the current
+        value, or pass a natural display value/enum label to set this snapshot's
+        value while enabling control. snapshot_index defaults to the active
+        snapshot."""
+        return tools.enable_snapshot_control(
+            path=path,
+            block=block,
+            param=param,
+            value=value,
+            model=model,
+            slot=slot,
+            snapshot_index=snapshot_index,
+        )
 
     @mcp.tool()
     def copy_path(source: int, target: int) -> dict:

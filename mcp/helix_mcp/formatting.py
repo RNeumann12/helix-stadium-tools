@@ -63,6 +63,7 @@ def summarize_edit_buffer(raw_state, catalog: ModelCatalog, max_params: int = 6)
         Used to resolve model ids -> names and raw param values -> display values.
     max_params:
         Cap on parameters shown per signal block (keeps the summary skimmable).
+        ``0`` omits parameters entirely (used by DSP-only summaries).
     """
     state = normalize_edit_buffer(raw_state)
     if state is None:
@@ -141,10 +142,19 @@ def _summarize_block(entry: dict, catalog: ModelCatalog, max_params: int) -> dic
 
     # Only show parameters for known signal blocks; I/O and routing block params
     # need the proprietary model definitions to name meaningfully.
-    if role == "block" and model is not None:
+    # max_params == 0 means "no parameters" (not "unlimited").
+    if role == "block" and model is not None and max_params > 0:
         params = []
-        for p in entry.get("params", [])[: max_params if max_params else None]:
-            param_def = model.get_param(p.get("param_id"))
+        # Ordinary and harness params (e.g. a dynamics block's Sidechain) live in
+        # separate on-device structures with overlapping id spaces, so each side
+        # must be resolved against its own table (get_param / get_harness_param)
+        # rather than a single id lookup that could match the wrong one.
+        combined = [(p, False) for p in entry.get("params", [])]
+        combined += [(p, True) for p in entry.get("harness_params", [])]
+        for p, is_harness in combined[:max_params]:
+            param_def = (
+                model.get_harness_param(p.get("param_id")) if is_harness else model.get_param(p.get("param_id"))
+            )
             if param_def is not None:
                 params.append(
                     {

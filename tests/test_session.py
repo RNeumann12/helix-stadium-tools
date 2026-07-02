@@ -8,6 +8,7 @@ from helix.discovery import HelixService
 from helix.osc import build_osc, decode_osc
 from helix.session import (
     HelixSession,
+    HelixSessionError,
     HelixStatusError,
     HelixTimeoutError,
 )
@@ -891,6 +892,18 @@ class TestSession(unittest.TestCase):
         result = session.set_param_value(0, 1, 2, 0.5, wait_status=True)
         self.assertEqual(result, ["ok"])
 
+    def test_set_param_snapshot_control_uses_snapshot_flag(self):
+        stream = FakeStream()
+        session = HelixSession("dummy")
+        session._stream_2002 = stream
+        session._cmd_id = 15
+        session.set_param_snapshot_control(0, 1, 2, 0.75, snapshot_index=3, wait_status=False)
+        _flags, payload = stream.sent[0]
+        addr, typetags, vals = decode_osc(payload)
+        self.assertEqual(addr, "/ParamValueSet")
+        self.assertEqual(typetags, ",iiiiifi")
+        self.assertEqual(vals, [15, 0, 1, 0, 2, 0.75, 3])
+
     def test_set_param_value_bool_uses_boolean_payload(self):
         # Block bool params must be sent as an OSC boolean (T/F typetag); the
         # firmware silently ignores an integer written to a bool param.
@@ -1017,9 +1030,11 @@ class TestSession(unittest.TestCase):
                 raise ImportError("no msgpack")
             return builtins.__import__(name, *args, **kwargs)
 
+        # A catchable session error, NOT SystemExit -- library code must not
+        # terminate the embedding process over a missing dependency.
         with mock.patch("builtins.__import__", side_effect=fake_import):
             session = HelixSession("dummy")
-            with self.assertRaises(SystemExit):
+            with self.assertRaises(HelixSessionError):
                 session.do_agenda([])
 
     def test_clear_block_position_wait_status_false(self):

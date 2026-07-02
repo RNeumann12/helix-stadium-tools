@@ -66,6 +66,17 @@ class TestOsc(unittest.TestCase):
         _addr, _tt, vals = decoded
         self.assertEqual(vals[0], ("?", "x"))
 
+    def test_decode_osc_unknown_typetag_stops_parsing(self):
+        # An unknown tag's payload size is unknown, so decoding must stop
+        # rather than guess an offset and desync the following args.
+        addr = pad4(b"/Foo\x00")
+        tags = pad4(b",xi\x00")
+        payload = b"\x00" * 12
+        decoded = decode_osc(addr + tags + payload)
+        self.assertIsNotNone(decoded)
+        _addr, _tt, vals = decoded
+        self.assertEqual(vals, [("?", "x")])
+
     def test_decode_osc_boolean_true_false_typetags(self):
         addr = pad4(b"/Bool\x00")
         tags = pad4(b",TF\x00")

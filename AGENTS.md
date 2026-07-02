@@ -1,70 +1,74 @@
 # Repository Guidelines
 
-## Project Structure & Module Organization
+## Project Structure
 
-- `scripts/` contains all tooling (pcap parsing, protocol clients, model extraction, control utilities).
-  - Key scripts: `osc_pcap_dump.py`, `osc_session.py`, `helix_control.py`, `generate_helix_model_json.py`.
-- `docs/` holds protocol documentation (see `docs/TECHNICAL_DETAILS.md`).
-- `generated/` contains output JSON model catalogues (amps/effects/cabs).
-- `README.md` is the primary overview and usage entry point.
+- `helix/`: importable Python protocol library for ZMTP + OSC device control.
+- `mcp/helix_mcp/`: MCP server facade and LLM-facing tool logic.
+- `mobile/`: Expo native mobile companion app.
+- `scripts/`: capture decoders, protocol probes, data generators, and CLI tools.
+- `generated/`: generated model/catalog/knowledge artifacts.
+- `protocol/`: shared command contract for verified protocol routes.
+- `docs/`: human documentation. Start at `docs/README.md`.
 
-## Build, Test, and Development Commands
+## Development Commands
 
-There is no build system. Use Python scripts directly.
+Install Python and MCP dependencies:
 
-- Install runtime dependency:
-  ```bash
-  python3 -m pip install msgpack
-  ```
-- Decode a capture:
-  ```bash
-  python3 scripts/osc_pcap_dump.py --reassemble /tmp/helix-stadium.pcap
-  ```
-- Capture network traffic (must edit in the macOS editor app):
-  ```bash
-  sudo tcpdump -i en0 -s 0 -U -w /tmp/helix-stadium.pcap tcp port 2001 or tcp port 2002
-  sudo chown "$USER" /tmp/helix-stadium.pcap
-  ```
-- Control the device (ZMTP handshake included):
-  ```bash
-  python3 scripts/helix_control.py --host p35x1.local snapshot-name --index 0 --name "Verse A"
-  ```
-- Regenerate model JSON:
-  ```bash
-  python3 scripts/generate_helix_model_json.py
-  ```
+```bash
+python -m pip install -r requirements-dev.txt
+python -m pip install -e ./mcp
+```
 
-## Coding Style & Naming Conventions
+Run offline Python checks:
 
-- Python scripts use 4‑space indentation and standard library where possible.
-- Keep filenames snake_case (e.g., `osc_pcap_dump.py`).
-- JSON output is human‑readable and stable; avoid reordering keys without need.
-- Prefer small, explicit helper functions over large monolithic scripts.
+```bash
+python -m ruff check
+python -m pyright
+python -m unittest discover -s tests
+python -m unittest discover -s mcp/tests -t mcp
+```
 
-## User-Facing Copy
+Run mobile checks after installing dependencies:
 
-- Keep app copy focused on user actions and outcomes.
-- Do not expose protocol names, transport layers, port numbers, handshakes, raw event logs, internal IDs, or other implementation details in end-user UI unless they are directly needed for troubleshooting.
-- Prefer plain language such as `device name`, `IP address`, `Wi-Fi`, and `Remote Access`.
+```bash
+cd mobile
+npm ci
+npm run lint
+npm run typecheck
+npm test
+```
 
-## Testing Guidelines
+CI uses Node 22; `mobile/.nvmrc` is provided.
 
-- Run unit tests with:
-  ```bash
-  python3 -m unittest discover -s tests
-  ```
-- Validate protocol changes by running `scripts/osc_pcap_dump.py --reassemble` on a capture.
-- For device interactions, test against a spare preset before live usage.
-- If a capture file is ~24 bytes, no packets were recorded; re‑capture and ensure edits are made in the editor app.
+## Coding Guidance
 
-## Commit & Pull Request Guidelines
+- Keep protocol changes small and read-back verified where possible.
+- Prefer structured parsers and generated/validated data over ad hoc string
+  manipulation.
+- Do not bypass DSP, model-count, routing, or save/load safety limits.
+- Keep mobile UI copy focused on user actions and outcomes; avoid protocol jargon
+  unless needed for diagnostics.
+- Add focused tests for protocol decoding, state transforms, generated data, and
+  user-visible behavior.
+- For generated JSON, keep output deterministic and avoid reordering keys without
+  a reason.
 
-- Use short, descriptive commit messages (e.g., `docs: add protocol details`).
-- PRs should include a brief summary, affected files, and any commands run for verification.
+## Live Hardware Work
 
-## Security & Configuration Tips
+Live-device tests are opt-in. Use a spare preset or setlist slot and record:
 
-- Ensure the Helix Stadium is on the same network as your machine.
-- Remote Access must be enabled on the device for control commands to work.
-- Use a spare preset while experimenting to avoid accidental live changes.
-- Do not bypass DSP, model-count, routing, or other editor/device limits. Treat accepted out-of-range commands as validation bugs, not supported behaviour.
+- firmware version;
+- editor app version if captures are involved;
+- exact command/UI steps;
+- whether the result was read-back verified.
+
+Unverified protocol routes should stay in scripts, RFC notes, or backlog items
+until success and failure modes are understood.
+
+## Key References
+
+- `docs/DEVELOPMENT.md`: setup and verification workflow.
+- `docs/TECHNICAL_DETAILS.md`: observed protocol behavior.
+- `protocol/commands.yaml`: shared command contract.
+- `docs/IMPROVEMENT_DESIGN.md`: living improvement roadmap.
+- `IMPROVEMENTS.md`: tactical MCP/server backlog.

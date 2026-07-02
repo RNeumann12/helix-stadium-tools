@@ -42,6 +42,13 @@ DEFAULT_KNOWLEDGE_DIR = _REPO_ROOT / "generated" / "helix-gpt-knowledge" / "uplo
 # This map carries their ids + friendly names so the MCP can read and set them.
 DEFAULT_MODEL_ID_MAP = _REPO_ROOT / "generated" / "helix-models" / "model_id_map.json"
 IO_CATEGORIES = ("input", "output")
+# The markdown knowledge files carry a param's wire id but not whether it lives in
+# the on-device "harness" structure (e.g. a dynamics block's Sidechain) rather than
+# the block's ordinary numbered-param table -- that distinction only survives in the
+# generated JSON. A harness param's id is drawn from a separate id space and often
+# collides with a real numbered param's id on the same model, so callers must know
+# which table to address. This file is used to backfill ``ModelParam.harness``.
+DEFAULT_ALL_MODELS_JSON = _REPO_ROOT / "generated" / "helix-models" / "all_models.json"
 
 
 def normalize_query(value: str) -> str:
@@ -111,6 +118,11 @@ class ModelParam:
     unit: str = ""
     valid_values: list[str] | None = None
     description: str = ""
+    # True for params that live in the device's separate "harness" structure
+    # (e.g. a dynamics block's Sidechain) rather than the ordinary numbered-param
+    # table. Harness params must be written via a dedicated protocol verb -- see
+    # ``ModelCatalog._apply_harness_flags``.
+    harness: bool = False
 
     @property
     def is_enum(self) -> bool:
@@ -131,6 +143,8 @@ class ModelParam:
             if self.unit:
                 d["unit"] = self.unit
         d["display_default"] = self.disp_default
+        if self.harness:
+            d["harness"] = True
         # Raw wire values are only needed for low-level automation; the MCP tools
         # accept display values and convert internally, so omit them by default
         # to keep model lookups token-cheap.
@@ -156,15 +170,37 @@ class Model:
     params: list[ModelParam] = field(default_factory=list)
 
     def get_param(self, query) -> ModelParam | None:
-        """Find a parameter by id, key, or (normalized) name."""
+        """Find a parameter by id, key, or (normalized) name.
+
+        Id lookups skip harness params: a harness param's id is drawn from a
+        separate id space and routinely collides with a real numbered param's id
+        on the same model, so an id-based lookup (used to resolve wire values
+        back to a definition) must not accidentally match the harness entry.
+        Name/key lookups (used when a caller names a parameter directly, e.g.
+        "Sidechain") are unaffected -- use ``get_harness_param`` to disambiguate
+        an id lookup that is known to target the harness table.
+        """
         if isinstance(query, int) or (isinstance(query, str) and query.isdigit()):
             pid = int(query)
             for p in self.params:
-                if p.id == pid:
+                if not p.harness and p.id == pid:
                     return p
         needle = normalize_query(query)
         for p in self.params:
             if normalize_query(p.key) == needle or normalize_query(p.name) == needle:
+                return p
+        return None
+
+    def get_harness_param(self, query) -> ModelParam | None:
+        """Find a harness-flagged parameter by id, key, or (normalized) name."""
+        if isinstance(query, int) or (isinstance(query, str) and query.isdigit()):
+            pid = int(query)
+            for p in self.params:
+                if p.harness and p.id == pid:
+                    return p
+        needle = normalize_query(query)
+        for p in self.params:
+            if p.harness and (normalize_query(p.key) == needle or normalize_query(p.name) == needle):
                 return p
         return None
 
@@ -223,6 +259,7 @@ class ModelCatalog:
         cls,
         knowledge_dir: str | Path | None = None,
         model_id_map: str | Path | None = None,
+        all_models_json: str | Path | None = None,
     ) -> ModelCatalog:
         directory = Path(knowledge_dir) if knowledge_dir else DEFAULT_KNOWLEDGE_DIR
         if not directory.is_dir():
@@ -235,6 +272,7 @@ class ModelCatalog:
             models.extend(cls._parse_file(md_file.read_text(encoding="utf-8")))
         if not models:
             raise ValueError(f"No models parsed from knowledge files in {directory}")
+        cls._apply_harness_flags(models, all_models_json)
         # Merge in input/output models (by id) so I/O routing resolves by id/name.
         known = {m.id for m in models}
         for io in cls._load_io_models(model_id_map):
@@ -242,6 +280,47 @@ class ModelCatalog:
                 models.append(io)
                 known.add(io.id)
         return cls(models)
+
+    @staticmethod
+    def _apply_harness_flags(models: list[Model], all_models_json: str | Path | None = None) -> None:
+        """Backfill ``ModelParam.harness`` from the generated JSON catalog.
+
+        The markdown knowledge files carry a param's wire id but drop whether it
+        is harness-flagged (that only survives in ``generated/helix-models/*.json``).
+        Cross-reference by (normalized model name, normalized param name) -- the
+        JSON has no wire ids of its own to match on instead.
+        """
+        path = Path(all_models_json) if all_models_json else DEFAULT_ALL_MODELS_JSON
+        if not path.is_file():
+            return
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if not isinstance(data, dict):
+            return
+        harness_param_names: dict[str, set[str]] = {}
+        for entries in data.values():
+            if not isinstance(entries, list):
+                continue
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    continue
+                model_name = entry.get("name")
+                params = entry.get("params")
+                if not isinstance(model_name, str) or not isinstance(params, list):
+                    continue
+                names = harness_param_names.setdefault(normalize_query(model_name), set())
+                for p in params:
+                    if isinstance(p, dict) and p.get("harness") and isinstance(p.get("name"), str):
+                        names.add(normalize_query(p["name"]))
+        for model in models:
+            names = harness_param_names.get(normalize_query(model.name))
+            if not names:
+                continue
+            for param in model.params:
+                if normalize_query(param.name) in names:
+                    param.harness = True
 
     @classmethod
     def _load_io_models(cls, model_id_map: str | Path | None = None) -> list[Model]:

@@ -42,6 +42,7 @@ Python:
 
 ```bash
 python3 -m pip install -r requirements-dev.txt
+python3 -m pip install -e ./mcp
 ```
 
 Mobile:
@@ -52,6 +53,8 @@ npm install
 ```
 
 See the [README](README.md) for the full quick start.
+For the full offline verification workflow, see
+[`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md).
 
 ## Before opening a PR
 
@@ -59,12 +62,15 @@ Run the Python test suite:
 
 ```bash
 python3 -m unittest discover -s tests
+python3 -m unittest discover -s mcp/tests -t mcp
 ```
 
 Run the mobile checks:
 
 ```bash
 cd mobile
+npm ci
+npm run lint
 npm run typecheck
 npm test
 ```

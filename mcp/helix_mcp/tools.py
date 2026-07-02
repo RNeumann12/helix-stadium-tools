@@ -12,6 +12,7 @@ as structured ``{"ok": False, "error": ...}`` results instead of exceptions.
 
 from __future__ import annotations
 
+import functools
 import os
 from typing import Any
 
@@ -37,6 +38,36 @@ try:  # pragma: no cover - constant import is best-effort
     from helix import SNAPSHOT_COLOR_NAMES  # type: ignore
 except Exception:  # pragma: no cover
     SNAPSHOT_COLOR_NAMES = None
+
+
+def _tool_errors(fn):
+    """Guarantee a device-touching tool method returns a structured error dict.
+
+    Methods keep their own, more specific handlers (which attach context like
+    the checkpoint label or save metadata); this wrapper is the safety net that
+    (a) new tools can't forget, and (b) is the single place hard socket errors
+    (``OSError``, e.g. the device rebooting mid-session) are converted into a
+    "connection lost" result that also drops the dead cached session so the
+    next call reconnects -- instead of an unstructured exception escaping to
+    the MCP client with the dead session still cached.
+    """
+
+    @functools.wraps(fn)
+    def wrapper(self, *args, **kwargs):
+        try:
+            return fn(self, *args, **kwargs)
+        except NotConnectedError as exc:
+            return {"ok": False, "error": str(exc), "not_connected": True}
+        except HelixStatusError as exc:
+            return HelixTools._status_error(exc)
+        except HelixSessionError as exc:
+            return {"ok": False, "error": str(exc)}
+        except OSError as exc:
+            return self._connection_lost(exc)
+        except (ValueError, ConversionError) as exc:
+            return {"ok": False, "error": str(exc)}
+
+    return wrapper
 
 
 class HelixTools:
@@ -65,6 +96,21 @@ class HelixTools:
 
     # -- internal helpers -----------------------------------------------------
 
+    def _connection_lost(self, exc) -> dict:
+        """Drop the dead cached session and report a structured connection loss.
+
+        Closing the session makes the next ``get_session()`` reconnect lazily,
+        so one failed call is enough to recover once the device is back.
+        """
+        self.conn.close()
+        return {
+            "ok": False,
+            "error": f"Connection to the device was lost: {exc}. The stale session was "
+            "dropped; the next device call reconnects automatically (or call connect).",
+            "not_connected": True,
+            "connection_lost": True,
+        }
+
     def _run(self, fn, **extra) -> dict:
         """Execute a device call, normalizing success/failure into a dict."""
         try:
@@ -79,6 +125,8 @@ class HelixTools:
             return self._status_error(exc)
         except HelixSessionError as exc:
             return {"ok": False, "error": str(exc)}
+        except OSError as exc:
+            return self._connection_lost(exc)
         except (ValueError, ConversionError) as exc:
             return {"ok": False, "error": str(exc)}
         result = {"ok": True}
@@ -132,6 +180,37 @@ class HelixTools:
         for entry in extract_flow_clipboard(state, int(path), positions=(int(position),)):
             if int(entry.get("position", -1)) == int(position):
                 return entry.get("model_id")
+        return None
+
+    def _resolve_block_param(self, session, path: int, position: int, param: str, model: str | None = None):
+        """Resolve the model + parameter definition for a live block."""
+        if model is not None:
+            resolved = self._require_model(model)
+        else:
+            model_id = self._model_id_at(session, int(path), int(position))
+            if model_id is None:
+                raise ValueError(
+                    f"No block found at path {path} position {position}. "
+                    "Insert a model first or pass model=."
+                )
+            resolved = self._require_model(int(model_id))
+        param_def = resolved.get_param(param)
+        if param_def is None:
+            names = ", ".join(p.name for p in resolved.params)
+            raise ValueError(f"{resolved.name} has no parameter {param!r}. Available: {names}")
+        return resolved, param_def
+
+    def _raw_param_value_at(self, session, path: int, position: int, param_id: int, harness: bool = False):
+        state = normalize_edit_buffer(session.get_edit_buffer_state())
+        if state is None:
+            return None
+        key = "harness_params" if harness else "params"
+        for entry in extract_flow_clipboard(state, int(path), positions=(int(position),)):
+            if int(entry.get("position", -1)) != int(position):
+                continue
+            for param in entry.get(key, []):
+                if int(param.get("param_id", -1)) == int(param_id):
+                    return param.get("value")
         return None
 
     # -- catalog (no device) --------------------------------------------------
@@ -202,6 +281,7 @@ class HelixTools:
 
     # -- connection / status --------------------------------------------------
 
+    @_tool_errors
     def discover_devices(self) -> dict:
         from helix.discovery import HelixDiscoveryError, browse_services
 
@@ -211,6 +291,7 @@ class HelixTools:
             return {"ok": False, "error": str(exc), "hint": "Bonjour/dns-sd may be unavailable on Windows."}
         return {"ok": True, "devices": services}
 
+    @_tool_errors
     def connect(self, host: str | None = None) -> dict:
         # A new connection means a fresh session; stale checkpoints no longer apply.
         self._checkpoints.clear()
@@ -225,6 +306,7 @@ class HelixTools:
             pass
         return {"ok": True, "host": self.conn.connected_host, "product_info": info}
 
+    @_tool_errors
     def get_status(self) -> dict:
         try:
             session = self.conn.get_session()
@@ -262,6 +344,7 @@ class HelixTools:
 
     # -- inspection -----------------------------------------------------------
 
+    @_tool_errors
     def get_current_patch(self, max_params: int = 6) -> dict:
         try:
             session = self.conn.get_session()
@@ -272,6 +355,7 @@ class HelixTools:
             return {"ok": False, "error": str(exc)}
         return {"ok": True, **summarize_edit_buffer(raw, self.catalog, max_params=max_params)}
 
+    @_tool_errors
     def get_dsp_usage(self) -> dict:
         """Estimate DSP load of the current patch, per path and total.
 
@@ -311,6 +395,11 @@ class HelixTools:
 
     # -- checkpoints (in-session undo of the live edit buffer) ----------------
 
+    # Each checkpoint holds a full edit-buffer blob (tens of KB); cap the list
+    # so a marathon session can't grow memory unboundedly. FIFO eviction.
+    MAX_CHECKPOINTS = 20
+
+    @_tool_errors
     def checkpoint(self, label: str = "") -> dict:
         """Capture the live edit buffer as a session-local, in-memory snapshot.
 
@@ -327,14 +416,27 @@ class HelixTools:
             return {"ok": False, "error": str(exc)}
         if not blob:
             return {"ok": False, "error": "Could not read the live edit buffer to checkpoint."}
+        # Remember which preset the buffer belonged to, so restore can refuse to
+        # replay this chain onto a different preset loaded later (e.g. via the
+        # hardware footswitches, which the MCP cannot observe).
+        try:
+            active_cid = session.get_active_preset_content_id()
+        except HelixSessionError:
+            active_cid = None
         name = str(label).strip() or f"checkpoint {len(self._checkpoints) + 1}"
-        self._checkpoints.append({"label": name, "blob": bytes(blob)})
-        return {
+        self._checkpoints.append({"label": name, "blob": bytes(blob), "cid": active_cid})
+        evicted = None
+        if len(self._checkpoints) > self.MAX_CHECKPOINTS:
+            evicted = self._checkpoints.pop(0)["label"]
+        result = {
             "ok": True,
             "label": name,
             "checkpoint_count": len(self._checkpoints),
             "note": "In-memory snapshot of the live edit buffer (not saved to the device).",
         }
+        if evicted is not None:
+            result["evicted_oldest"] = evicted
+        return result
 
     def list_checkpoints(self) -> dict:
         return {
@@ -346,12 +448,15 @@ class HelixTools:
             ],
         }
 
-    def restore(self, label=None, confirm: bool = False) -> dict:
+    @_tool_errors
+    def restore(self, label=None, confirm: bool = False, force: bool = False) -> dict:
         """Restore a checkpoint into the live edit buffer (most recent by default).
 
         Overwrites the live buffer only -- it never writes a stored preset, so it
         cannot corrupt a saved patch. Read-back verified. Gated behind ``confirm``
-        because it discards the current live edits.
+        because it discards the current live edits. If the active preset changed
+        since the checkpoint was taken (e.g. switched on the hardware), the
+        restore refuses with ``preset_mismatch`` unless ``force=true``.
 
         The firmware has no working "write whole edit buffer" verb, so the restore
         is reconstructed by replaying the checkpoint's signal chain (blocks,
@@ -382,6 +487,28 @@ class HelixTools:
             session = self.conn.get_session()
         except NotConnectedError as exc:
             return {"ok": False, "error": str(exc), "not_connected": True}
+
+        # Guard: the user may have switched presets on the hardware since the
+        # checkpoint was taken; replaying the old chain would clobber the newly
+        # loaded preset's buffer.
+        checkpoint_cid = entry.get("cid")
+        if not force and checkpoint_cid is not None:
+            try:
+                active_cid = session.get_active_preset_content_id()
+            except HelixSessionError:
+                active_cid = None
+            if active_cid is not None and active_cid != checkpoint_cid:
+                return {
+                    "ok": False,
+                    "preset_mismatch": True,
+                    "label": entry["label"],
+                    "checkpoint_cid": checkpoint_cid,
+                    "active_cid": active_cid,
+                    "error": "The active preset changed since this checkpoint was taken "
+                    "(e.g. via the hardware), so restoring would replay the old preset's "
+                    "chain onto the current one. Re-load the checkpoint's preset first, "
+                    "or pass force=true to restore onto the current preset anyway.",
+                }
 
         decoded = decode_msgpack_blob(entry["blob"])
         if decoded is None:
@@ -469,6 +596,7 @@ class HelixTools:
                 return c
         return None
 
+    @_tool_errors
     def list_snapshots(self) -> dict:
         try:
             session = self.conn.get_session()
@@ -491,6 +619,7 @@ class HelixTools:
 
     # -- editing (live edit buffer; non-permanent until saved) ----------------
 
+    @_tool_errors
     def set_block_model(self, path: int, block: int, model: str, slot: int = 0) -> dict:
         try:
             m = self._require_model(model)
@@ -528,6 +657,7 @@ class HelixTools:
             block=pos,
         )
 
+    @_tool_errors
     def insert_block(self, path: int, block: int, model: str, auto_cab: bool | None = None) -> dict:
         try:
             m = self._require_model(model)
@@ -581,6 +711,7 @@ class HelixTools:
                 return after[0]
         return free[0]
 
+    @_tool_errors
     def next_empty_block(self, path: int, row: str = "A") -> dict:
         """Return the next free signal position on a path/row without editing.
 
@@ -611,6 +742,7 @@ class HelixTools:
             "empty_positions": empty,
         }
 
+    @_tool_errors
     def append_block(self, path: int, model: str, row: str = "A", auto_cab: bool | None = None) -> dict:
         """Insert a model at the end of a row in one call (no position math).
 
@@ -647,6 +779,7 @@ class HelixTools:
             block=pos,
         )
 
+    @_tool_errors
     def clear_block(self, path: int, block: int) -> dict:
         try:
             pos = self._validate_position(block, CLEARABLE_FLOW_POSITIONS, "block")
@@ -654,15 +787,19 @@ class HelixTools:
             return {"ok": False, "error": str(exc)}
         return self._run(lambda s: s.clear_block_position(int(path), pos), path=int(path), block=pos)
 
+    @_tool_errors
     def clear_all_blocks(self, path: int | None = None) -> dict:
         return self._run(lambda s: s.clear_all_blocks(path=path if path is None else int(path)))
 
+    @_tool_errors
     def move_block(self, path: int, from_block: int, to_block: int, overwrite: bool = False) -> dict:
         """Move a signal block (with its params/enable) to another position.
 
         Read-back verified. Because the move clears the source, an unconfirmed
         move is reported as a loud failure (``ok:false``) rather than a silent
-        success.
+        success. Note: only the block's *current* parameter values move --
+        per-snapshot values and controller assignments are not carried over
+        (the replay primitives write each param once with the no-snapshot flag).
         """
         try:
             src = self._validate_position(from_block, CLEARABLE_FLOW_POSITIONS, "block")
@@ -690,6 +827,7 @@ class HelixTools:
             **meta,
         }
 
+    @_tool_errors
     def set_block_enable(self, path: int, block: int, enabled: bool) -> dict:
         try:
             pos = self._validate_position(block, COPYABLE_FLOW_POSITIONS, "block")
@@ -702,6 +840,7 @@ class HelixTools:
             enabled=bool(enabled),
         )
 
+    @_tool_errors
     def set_param(self, path: int, block: int, param: str, value, model: str | None = None, slot: int = 0) -> dict:
         """Set a parameter using a display value or enum label (e.g. Drive 5)."""
         try:
@@ -716,46 +855,141 @@ class HelixTools:
 
         # Resolve which model occupies this block so we can find the parameter.
         try:
-            if model is not None:
-                resolved = self._require_model(model)
-            else:
-                model_id = self._model_id_at(session, int(path), pos)
-                if model_id is None:
-                    return {
-                        "ok": False,
-                        "error": f"No block found at path {path} position {pos}. "
-                        "Insert a model first or pass model=.",
-                    }
-                resolved = self._require_model(int(model_id))
+            resolved, param_def = self._resolve_block_param(session, int(path), pos, param, model=model)
         except (ValueError, HelixSessionError) as exc:
             return {"ok": False, "error": str(exc)}
-
-        param_def = resolved.get_param(param)
-        if param_def is None:
-            names = ", ".join(p.name for p in resolved.params)
-            return {"ok": False, "error": f"{resolved.name} has no parameter {param!r}. Available: {names}"}
 
         try:
             raw, value_type = to_raw(param_def, value)
         except ConversionError as exc:
             return {"ok": False, "error": str(exc)}
 
+        # Harness params (e.g. a dynamics block's Sidechain) live in a separate
+        # on-device structure with their own id space -- writing them through the
+        # ordinary numbered-param verb can silently hit an unrelated colliding id.
+        if param_def.harness:
+            def action(s):
+                return s.set_harness_param_value(int(path), pos, param_def.id, raw, value_type=value_type)
+        else:
+            def action(s):
+                return s.set_param_value(int(path), pos, param_def.id, raw, slot=int(slot), value_type=value_type)
+
         return self._run(
-            lambda s: s.set_param_value(int(path), pos, param_def.id, raw, slot=int(slot), value_type=value_type),
+            action,
             model=resolved.name,
             param=param_def.name,
             requested_value=value,
             raw_value=raw,
         )
 
+    @_tool_errors
+    def enable_snapshot_control(
+        self,
+        path: int,
+        block: int,
+        param: str,
+        value: Any = None,
+        model: str | None = None,
+        slot: int = 0,
+        snapshot_index: int | None = None,
+    ) -> dict:
+        """Enable snapshot control for a block parameter.
+
+        ``value`` is optional; when omitted the current raw value from the edit
+        buffer is preserved. When provided, it accepts the same natural display
+        values as ``set_param``. ``snapshot_index`` defaults to the active
+        snapshot.
+        """
+        try:
+            pos = self._validate_position(block, COPYABLE_FLOW_POSITIONS, "block")
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+
+        try:
+            session = self.conn.get_session()
+        except NotConnectedError as exc:
+            return {"ok": False, "error": str(exc), "not_connected": True}
+
+        try:
+            resolved, param_def = self._resolve_block_param(session, int(path), pos, param, model=model)
+            if snapshot_index is None:
+                active = session.get_active_snapshot_index()
+                if active is None:
+                    return {
+                        "ok": False,
+                        "error": "Could not read the active snapshot index; pass snapshot_index explicitly.",
+                    }
+                snapshot = int(active)
+            else:
+                snapshot = int(snapshot_index)
+            if value is None:
+                raw = self._raw_param_value_at(session, int(path), pos, param_def.id, harness=param_def.harness)
+                if raw is None:
+                    return {
+                        "ok": False,
+                        "error": f"Could not read the current value for {resolved.name} {param_def.name}; "
+                        "pass value= to set the snapshot value while enabling control.",
+                    }
+                value_type = "b" if isinstance(raw, bool) else "i" if isinstance(raw, int) else "f"
+                requested = None
+            else:
+                raw, value_type = to_raw(param_def, value)
+                requested = value
+        except (ValueError, ConversionError, HelixSessionError) as exc:
+            return {"ok": False, "error": str(exc)}
+
+        if param_def.harness:
+            def action(s):
+                return s.set_harness_param_value(
+                    int(path), pos, param_def.id, raw, flags=snapshot, value_type=value_type
+                )
+        else:
+            def action(s):
+                return s.set_param_snapshot_control(
+                    int(path),
+                    pos,
+                    param_def.id,
+                    raw,
+                    snapshot,
+                    slot=int(slot),
+                    value_type=value_type,
+                )
+
+        res = self._run(
+            action,
+            path=int(path),
+            block=pos,
+            model=resolved.name,
+            param=param_def.name,
+            param_id=param_def.id,
+            snapshot_index=snapshot,
+            raw_value=raw,
+            snapshot_flag=snapshot,
+        )
+        if requested is not None:
+            res["requested_value"] = requested
+        if not res.get("ok"):
+            return res
+        try:
+            targets = session.get_snapshot_targets(snapshot)
+        except HelixSessionError as exc:
+            res["snapshot_targets_warning"] = str(exc)
+        else:
+            if targets is not None:
+                res["snapshot_targets"] = targets
+        return res
+
+    @_tool_errors
     def copy_path(self, source: int, target: int) -> dict:
         return self._run(lambda s: s.copy_path(int(source), int(target)), source=int(source), target=int(target))
 
+    @_tool_errors
     def set_split(self, path: int, position: int, linked_path: int, linked_position: int) -> dict:
         return self._run(
             lambda s: s.set_split_destination(int(path), int(position), int(linked_path), int(linked_position))
         )
 
+    @_tool_errors
     def set_join(self, path: int, position: int, linked_path: int, linked_position: int) -> dict:
         return self._run(
             lambda s: s.set_join_origin(int(path), int(position), int(linked_path), int(linked_position))
@@ -765,10 +999,12 @@ class HelixTools:
     _INPUT_POSITIONS = {"A": 0, "B": 14}
     _OUTPUT_POSITIONS = {"A": 13, "B": 27}
 
+    @_tool_errors
     def set_input_source(self, path: int, row: str, source: str) -> dict:
         """Set a row's input source (e.g. 'Instrument 2', 'Path 2A', or an id)."""
         return self._set_io(path, row, source, "input", self._INPUT_POSITIONS)
 
+    @_tool_errors
     def set_output_destination(self, path: int, row: str, dest: str) -> dict:
         """Set a row's output destination (e.g. 'Path 2A', 'Multi', or an id)."""
         return self._set_io(path, row, dest, "output", self._OUTPUT_POSITIONS)
@@ -794,6 +1030,7 @@ class HelixTools:
             position=pos,
         )
 
+    @_tool_errors
     def add_parallel_path(self, path: int, mode: str = "io_mirror", input_source=None, output_dest=None) -> dict:
         """Build a summed Row A||Row B parallel layer on ``path``.
 
@@ -876,18 +1113,22 @@ class HelixTools:
 
     # -- snapshots ------------------------------------------------------------
 
+    @_tool_errors
     def activate_snapshot(self, index: int) -> dict:
         return self._run(lambda s: s.activate_snapshot(int(index)), index=int(index))
 
+    @_tool_errors
     def rename_snapshot(self, index: int, name: str) -> dict:
         return self._run(lambda s: s.set_snapshot_name(int(index), str(name)), index=int(index), name=str(name))
 
+    @_tool_errors
     def set_snapshot_color(self, index: int, color) -> dict:
         color_id = self._resolve_color(color)
         if color_id is None:
             return {"ok": False, "error": f"Unknown snapshot color {color!r}."}
         return self._run(lambda s: s.set_snapshot_color(int(index), color_id), index=int(index), color=color_id)
 
+    @_tool_errors
     def copy_snapshot(self, source_index: int, target_index: int) -> dict:
         return self._run(lambda s: s.copy_snapshot(int(source_index), int(target_index)))
 
@@ -984,7 +1225,10 @@ class HelixTools:
                     return n
             if 0 <= n < len(lists):
                 return lists[n]["cid"]
-            return n
+            # Unknown number: don't pass it through as a container id -- browsing
+            # a bogus cid would report an empty setlist instead of an error.
+            # (If the device structure changed, refresh_setlists re-discovers it.)
+            return None
         needle = str(setlist).strip().lower()
         for sl in lists:
             if str(sl["name"]).lower() == needle:
@@ -994,6 +1238,7 @@ class HelixTools:
                 return sl["cid"]
         return None
 
+    @_tool_errors
     def refresh_setlists(self) -> dict:
         """Force re-discovery of the setlist structure (clears the cache)."""
         self._setlists_cache = None
@@ -1007,6 +1252,7 @@ class HelixTools:
             return {"ok": False, "error": str(exc)}
         return {"ok": True, "setlists": lists}
 
+    @_tool_errors
     def list_setlists(self) -> dict:
         """List all setlists on the device (index, name, cid), marking the active one."""
         try:
@@ -1021,6 +1267,7 @@ class HelixTools:
         out = [{**sl, "active": sl["cid"] == active_cid} for sl in lists]
         return {"ok": True, "setlists": out}
 
+    @_tool_errors
     def browse_setlist(self, setlist=None) -> dict:
         """List a setlist's presets with hardware addresses (e.g. 3A), positions,
         names, and content ids. Defaults to the active setlist."""
@@ -1046,6 +1293,7 @@ class HelixTools:
             "presets": items,
         }
 
+    @_tool_errors
     def list_presets(self, source: str = "user") -> dict:
         def op(session):
             if source.lower().startswith("fact"):
@@ -1104,6 +1352,7 @@ class HelixTools:
             return None, None, f"{text!r} is ambiguous; matches: {names}"
         return None, None, f"No preset matches {text!r} in setlist {self._setlist_name(session, setlist_cid)!r}."
 
+    @_tool_errors
     def load_preset(self, preset, setlist=None, force: bool = False, save_first: bool = False) -> dict:
         """Load a preset by address ("3A"), name, or content id, into the edit buffer.
 
@@ -1163,6 +1412,7 @@ class HelixTools:
             result.update({"address": entry.get("address"), "name": entry.get("name")})
         return result
 
+    @_tool_errors
     def save_preset(self, preset=None, confirm: bool = False, timeout: float = 6.0) -> dict:
         """Overwrite a preset with the current edit buffer. Requires confirm=True.
 
@@ -1255,6 +1505,7 @@ class HelixTools:
         except HelixSessionError:
             return False
 
+    @_tool_errors
     def save_preset_as(
         self,
         target=None,
@@ -1281,6 +1532,7 @@ class HelixTools:
             return {"ok": False, "error": str(exc), "not_connected": True}
 
         # Resolve the destination slot.
+        auto_picked = target is None
         try:
             if target is None:
                 setlist_cid = self._resolve_setlist_cid(session, setlist)
@@ -1320,14 +1572,21 @@ class HelixTools:
             "content_id": int(cid),
             **({"address": entry.get("address")} if entry else {}),
             "name": name or dest_name,
+            **({"auto_picked": True} if auto_picked else {}),
         }
 
         if not confirm:
+            # Name the slot's current contents explicitly: "blank" detection is
+            # name-based, so a genuine preset that happens to be called
+            # "New Preset" must be visible in the gate before it is overwritten.
+            current = f" (currently {dest_name!r})" if dest_name is not None else ""
+            picked = "auto-picked slot" if auto_picked else "slot"
             return {
                 "ok": False,
                 "requires_confirmation": True,
-                "error": "save_preset_as writes the current sound to slot "
-                f"{meta.get('address') or cid}{(' as ' + repr(name)) if name else ''}. "
+                "error": f"save_preset_as writes the current sound to {picked} "
+                f"{meta.get('address') or cid}{current}"
+                f"{(' as ' + repr(name)) if name else ''}. "
                 "Re-call with confirm=true.",
                 **meta,
             }
@@ -1366,6 +1625,7 @@ class HelixTools:
             )
         return result
 
+    @_tool_errors
     def rename_preset(self, preset, name: str) -> dict:
         """Rename a preset by address/name/cid."""
         try:
@@ -1390,6 +1650,7 @@ class HelixTools:
         "preset": "preset.tempo.bpm",
     }
 
+    @_tool_errors
     def set_tempo(self, bpm: float, scope: str = "global") -> dict:
         scope = str(scope).lower()
         key = self._TEMPO_SCOPES.get(scope)
@@ -1400,9 +1661,11 @@ class HelixTools:
             }
         return self._run(lambda s: s.set_property(key, float(bpm), "f"), bpm=float(bpm), scope=scope)
 
+    @_tool_errors
     def set_auto_cab(self, enabled: bool) -> dict:
         return self._run(lambda s: s.set_auto_cab(bool(enabled)), enabled=bool(enabled))
 
+    @_tool_errors
     def set_preset_notes(self, text: str) -> dict:
         return self._run(lambda s: s.set_preset_notes(str(text)))
 
@@ -1410,6 +1673,7 @@ class HelixTools:
 
     _BATCH_OPS = {
         "set_param",
+        "enable_snapshot_control",
         "set_block_model",
         "insert_block",
         "append_block",
@@ -1430,6 +1694,7 @@ class HelixTools:
         "set_auto_cab",
     }
 
+    @_tool_errors
     def apply_actions(self, actions: list[dict]) -> dict:
         """Run a sequence of edit operations. Each action is {"op": <name>, ...kwargs}.
 

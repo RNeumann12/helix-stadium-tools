@@ -14,12 +14,22 @@ that tolerates a missing/malformed file (returns an empty, still-usable instance
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from .catalog import normalize_query
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TONE_DATA = Path(__file__).resolve().parent / "data" / "tone_knowledge.json"
+_GOAL_STOPWORDS = {"a", "an", "bit", "it", "make", "more", "less", "please", "sound", "the", "tone"}
+
+
+def _goal_terms(value: str) -> set[str]:
+    return {
+        token
+        for token in re.findall(r"[a-z0-9]+", str(value).lower())
+        if token not in _GOAL_STOPWORDS
+    }
 
 
 class ToneKnowledge:
@@ -81,9 +91,12 @@ class ToneKnowledge:
         needle = normalize_query(goal)
         if goal in self.adjustments:
             return {"goal": goal, "moves": self.adjustments[goal]}
+        terms = _goal_terms(goal)
         for key, moves in self.adjustments.items():
             nk = normalize_query(key)
-            if nk == needle or nk in needle or needle in nk:
+            if nk == needle or (terms and (nk in needle or needle in nk)):
+                return {"goal": key, "moves": moves}
+            if terms and terms & _goal_terms(key):
                 return {"goal": key, "moves": moves}
         return None
 

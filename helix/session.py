@@ -3,6 +3,7 @@ import socket
 import time
 
 from .blobs import (
+    MsgpackUnavailableError,
     build_property_blob,
     decode_msgpack_blob,
     decode_property_blob,
@@ -70,6 +71,15 @@ class HelixStatusError(HelixSessionError):
 
 
 class HelixSession:
+    """High-level client for one device connection.
+
+    ``retries`` is the **total number of send attempts** for commands that wait
+    for a response (so the default ``1`` means a single attempt, no re-send).
+    Note that a re-send after a lost ack re-applies the command; the block/param
+    setters are idempotent, but container mutations such as
+    ``add_contents_to_container`` are not -- prefer ``retries=1`` for those.
+    """
+
     def __init__(
         self,
         host: str | None,
@@ -131,8 +141,14 @@ class HelixSession:
     @property
     def next_cmd_id(self):
         cid = self._cmd_id
-        self._cmd_id += 1
+        # Wrap before exceeding the OSC int32 range build_osc packs with.
+        self._cmd_id = 1 if cid >= 0x7FFFFFFF else cid + 1
         return cid
+
+    @property
+    def _attempts(self) -> int:
+        """Total send attempts for response-waiting commands (>= 1)."""
+        return max(1, int(self.retries))
 
     def _socket_timeout(self):
         if self.timeout <= 0:
@@ -231,7 +247,7 @@ class HelixSession:
     def send_and_wait_ack(self, cmd_id: int, address: str, typetags: str, args, ack_addrs, timeout: float | None = None):
         if timeout is None:
             timeout = self.timeout
-        for attempt in range(self.retries):
+        for attempt in range(self._attempts):
             if attempt:
                 time.sleep(self.retry_delay)
             self.send(address, typetags, args)
@@ -252,7 +268,7 @@ class HelixSession:
     def send_and_wait_status_code(self, cmd_id: int, address: str, typetags: str, args, timeout: float | None = None):
         if timeout is None:
             timeout = self.timeout
-        for attempt in range(self.retries):
+        for attempt in range(self._attempts):
             if attempt:
                 time.sleep(self.retry_delay)
             self.send(address, typetags, args)
@@ -278,7 +294,7 @@ class HelixSession:
     def request(self, cmd_id: int, address: str, typetags: str, args, expect_addr: str, timeout: float | None = None):
         if timeout is None:
             timeout = self.timeout
-        for attempt in range(self.retries):
+        for attempt in range(self._attempts):
             if attempt:
                 time.sleep(self.retry_delay)
             self.send(address, typetags, args)
@@ -970,6 +986,35 @@ class HelixSession:
         self.send("/ParamValueSet", "iiiiifi", args)
         return None
 
+    def set_param_snapshot_control(
+        self,
+        path: int,
+        block: int,
+        param_id: int,
+        value,
+        snapshot_index: int,
+        slot: int = 0,
+        wait_status: bool = True,
+        value_type: str | None = None,
+    ):
+        """Enable snapshot control for a parameter by writing it with a snapshot flag.
+
+        The final ``ParamValueSet`` argument is the firmware's snapshot-control
+        selector. Normal parameter writes use ``-1``; passing a snapshot index
+        marks that parameter as snapshot-controlled while preserving/setting the
+        value for the selected snapshot.
+        """
+        return self.set_param_value(
+            path,
+            block,
+            param_id,
+            value,
+            slot=slot,
+            flags=int(snapshot_index),
+            wait_status=wait_status,
+            value_type=value_type,
+        )
+
     def set_harness_param_value(
         self,
         path: int,
@@ -1048,7 +1093,12 @@ class HelixSession:
 
     def set_property(self, key: str, value, value_type: str = "s", property_id: int = 0, wait_status: bool = True):
         cmd_id = self.next_cmd_id
-        blob = build_property_blob(key, value, value_type)
+        try:
+            blob = build_property_blob(key, value, value_type)
+        except MsgpackUnavailableError as exc:
+            # Surface as a session error so callers' structured error handling
+            # applies instead of an unexpected exception type escaping.
+            raise HelixSessionError(str(exc)) from exc
         if wait_status:
             return self.send_and_wait_ack(cmd_id, "/PropertyValueSet", "iib", [cmd_id, property_id, blob], ("/success", "/status"))
         self.send("/PropertyValueSet", "iib", [cmd_id, property_id, blob])
@@ -1069,12 +1119,8 @@ class HelixSession:
 
     def do_agenda(self, commands, wait_status: bool = True):
         """Send a /doAgenda batch command (msgpack list of command dicts)."""
-        try:
-            import msgpack  # type: ignore
-        except ImportError as exc:
-            raise SystemExit(f"msgpack is required: {exc}") from exc
         cmd_id = self.next_cmd_id
-        blob = msgpack.packb(commands, use_bin_type=True)
+        blob = self._encode_msgpack(commands)
         if wait_status:
             return self.send_and_wait_status_code(cmd_id, "/doAgenda", "ib", [cmd_id, blob])
         self.send("/doAgenda", "ib", [cmd_id, blob])
@@ -1242,9 +1288,10 @@ class HelixSession:
         read-back verify.
         """
         normalized = normalize_edit_buffer(state)
-        if normalized is None:
+        if not isinstance(normalized, dict):
             return None
-        flows = normalized.get("sfg_", {}).get("flow")
+        sfg = normalized.get("sfg_")
+        flows = sfg.get("flow") if isinstance(sfg, dict) else None
         if not isinstance(flows, list):
             return None
         live = normalize_edit_buffer(self.get_edit_buffer_state())

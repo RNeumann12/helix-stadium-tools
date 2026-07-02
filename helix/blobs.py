@@ -1,6 +1,15 @@
 """Helpers for msgpack property blobs."""
 
 
+class MsgpackUnavailableError(RuntimeError):
+    """Raised when msgpack is required for an operation but is not installed.
+
+    Deliberately not ``SystemExit``: library code must never terminate the
+    embedding process (e.g. a long-running MCP server) over a missing optional
+    dependency -- callers turn this into a structured error instead.
+    """
+
+
 def fourcc_int(text: str) -> int:
     if len(text) != 4:
         raise ValueError("fourcc must be 4 chars")
@@ -56,7 +65,7 @@ def build_property_blob(key: str, value, value_type: str = "s") -> bytes:
     try:
         import msgpack  # type: ignore
     except ImportError as exc:
-        raise SystemExit(f"msgpack is required: {exc}") from exc
+        raise MsgpackUnavailableError(f"msgpack is required: {exc}") from exc
     payload = {
         fourcc_int("key_"): key,
         fourcc_int("type"): value_type,
@@ -64,5 +73,5 @@ def build_property_blob(key: str, value, value_type: str = "s") -> bytes:
     }
     packed = msgpack.packb(payload, use_bin_type=True)
     if packed is None:
-        raise SystemExit("msgpack failed to encode property blob")
+        raise MsgpackUnavailableError("msgpack failed to encode property blob")
     return b"lavppgsm" + packed

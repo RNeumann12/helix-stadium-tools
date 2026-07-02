@@ -224,9 +224,14 @@ python -m unittest discover -s mcp/tests -t mcp
 
 ## Documentation
 
+- [`docs/README.md`](docs/README.md) — documentation index by reader goal.
 - [`mcp/README.md`](mcp/README.md) — full MCP server reference (tools, block
   addressing, `set_param` conventions, preset addressing).
 - [`mcp/AGENTS.md`](mcp/AGENTS.md) — concise guide for integrating an AI agent.
+- [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) — local setup and offline
+  verification commands for Python, MCP, and mobile work.
+- [`protocol/commands.yaml`](protocol/commands.yaml) — shared protocol contract
+  for verified OSC command shapes and status semantics.
 - [`docs/TECHNICAL_DETAILS.md`](docs/TECHNICAL_DETAILS.md) — the observed editor
   protocol (ZMTP framing, OSC payloads, snapshot/preset operations).
 - [`docs/LIBRARY_API.md`](docs/LIBRARY_API.md) — the underlying importable

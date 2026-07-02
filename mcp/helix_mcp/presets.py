@@ -16,6 +16,8 @@ from __future__ import annotations
 import re
 
 DEFAULT_BANK_SIZE = 4
+# A setlist holds 128 presets; the bank count follows from the bank size.
+SETLIST_CAPACITY = 128
 _LETTERS = "ABCDEFGH"
 _ADDR_RE = re.compile(r"^\s*(\d+)\s*([A-Ha-h])\s*$")
 
@@ -23,7 +25,10 @@ _ADDR_RE = re.compile(r"^\s*(\d+)\s*([A-Ha-h])\s*$")
 def address_to_position(text: str, bank_size: int = DEFAULT_BANK_SIZE) -> int | None:
     """Convert a preset address such as ``"3A"`` to a 0-based position.
 
-    Returns ``None`` if *text* is not a valid address for *bank_size*.
+    Returns ``None`` if *text* is not a valid address for *bank_size* --
+    including banks beyond the 128-preset setlist capacity (e.g. "999A"),
+    so impossible addresses fail early instead of resolving to a position
+    no setlist can hold.
     """
     if not isinstance(text, str):
         return None
@@ -32,7 +37,8 @@ def address_to_position(text: str, bank_size: int = DEFAULT_BANK_SIZE) -> int | 
         return None
     bank = int(m.group(1))
     letter_index = _LETTERS.index(m.group(2).upper())
-    if bank < 1 or letter_index >= bank_size:
+    max_banks = SETLIST_CAPACITY // bank_size if bank_size > 0 else 0
+    if bank < 1 or bank > max_banks or letter_index >= bank_size:
         return None
     return (bank - 1) * bank_size + letter_index
 
